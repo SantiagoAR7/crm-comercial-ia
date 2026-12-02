@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
 
-const commercialEnabled = process.env.NEXT_PUBLIC_BI_COMMERCIAL_ENABLED === 'true';
+// Bloqueo temporal solicitado: cambiar a true únicamente cuando Comercial esté autorizado.
+const commercialEnabled = false;
 
 type MetricFormat = 'currency' | 'number' | 'percent';
 type ModuleMetric = { label: string; value: number; format: MetricFormat };
@@ -343,14 +344,14 @@ export default function BiPage() {
 
         <div className="my-6 h-px bg-white/10" />
         <nav className="space-y-5">
-          {commercialEnabled && <section>
+          <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Información contable</p>
             <button type="button" onClick={() => selectView('overview')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'overview' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
               <BarChart3 size={18} /> Resumen ejecutivo
             </button>
-          </section>}
+          </section>
 
-          <section>
+          {commercialEnabled && <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Comercial</p>
             <div className="space-y-1">
               <button type="button" onClick={() => selectView('accounts')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'accounts' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
@@ -360,7 +361,7 @@ export default function BiPage() {
                 <TrendingUp size={18} /> Oportunidades
               </button>
             </div>
-          </section>
+          </section>}
         </nav>
 
         <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">

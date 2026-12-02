@@ -422,7 +422,9 @@ biRouter.get('/connection', async (_req, res) => {
 });
 
 biRouter.use('/commercial', (_req, res, next) => {
-  if (process.env.BI_COMMERCIAL_ENABLED !== 'true') {
+  // Bloqueo temporal solicitado: retirar solo cuando Comercial esté autorizado.
+  const commercialLocked = true;
+  if (commercialLocked) {
     return res.status(404).json({ error: 'Módulo comercial no disponible.' });
   }
   return next();
