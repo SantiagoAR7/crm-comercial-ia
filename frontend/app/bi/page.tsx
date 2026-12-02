@@ -17,6 +17,7 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
+import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
 
 type MetricFormat = 'currency' | 'number' | 'percent';
 type ModuleMetric = { label: string; value: number; format: MetricFormat };
@@ -259,6 +260,7 @@ export default function BiPage() {
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState(String(currentYear));
   const [month, setMonth] = useState('');
+  const [view, setView] = useState<'overview' | 'accounts' | 'opportunities'>('overview');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -340,6 +342,24 @@ export default function BiPage() {
       </header>
 
       <main className="mx-auto max-w-7xl p-5 sm:p-8">
+        <nav className="mb-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Secciones BI">
+          {[
+            { id: 'overview', label: 'Resumen ejecutivo' },
+            { id: 'accounts', label: 'Cuentas y actividades' },
+            { id: 'opportunities', label: 'Oportunidades' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setView(item.id as typeof view)}
+              className={`rounded-lg px-4 py-2 text-sm font-bold transition ${view === item.id ? 'bg-slate-950 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        {view === 'overview' && <>
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-slate-500">Vista ejecutiva</p>
@@ -469,6 +489,29 @@ export default function BiPage() {
             ]}
           />
         </section>
+        </>}
+
+        {view === 'accounts' && (
+          <>
+            <div className="mb-6">
+              <p className="text-sm font-semibold text-slate-500">Consulta comercial</p>
+              <h1 className="mt-1 text-3xl font-bold">Cuentas y actividades</h1>
+              <p className="mt-2 text-sm text-slate-600">Consulta cada cuenta de Expertis y abre su expediente para ver todas sus actividades, tenga o no oportunidad u oferta.</p>
+            </div>
+            <AccountsActivitiesView />
+          </>
+        )}
+
+        {view === 'opportunities' && (
+          <>
+            <div className="mb-6">
+              <p className="text-sm font-semibold text-slate-500">Consulta comercial</p>
+              <h1 className="mt-1 text-3xl font-bold">Oportunidades</h1>
+              <p className="mt-2 text-sm text-slate-600">Abre el expediente para consultar la oferta vinculada, sus observaciones y las actividades de la cuenta CRM.</p>
+            </div>
+            <OpportunitiesView />
+          </>
+        )}
       </main>
     </div>
   );
