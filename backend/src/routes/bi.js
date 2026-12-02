@@ -500,14 +500,18 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
       focusOfferId: String(req.query.focusOfferId || '').trim().slice(0, 80),
       ...commercialParams(req, ['activityDate', 'createdAt', 'companyId', 'accountDescription', 'operatorDescription', 'productDescription', 'campaignDescription', 'activityTypeDescription', 'activityStatusDescription', 'activityTime', 'description', 'businessName', 'city', 'mentionedOfferNumber']),
     };
-    const [account, activities] = await Promise.all([
+    const [account, activities, responsibles, opportunities] = await Promise.all([
       biOne(`
         SELECT TOP (1)
           e.IDEmpresa AS companyId,
           e.RazonSocial AS businessName,
           e.Poblacion AS city,
           e.FechaAlta AS createdAt,
-          customer.IDCliente AS customerCode
+          CAST(e.Texto AS nvarchar(max)) AS observations,
+          customer.IDCliente AS customerCode,
+          (SELECT COUNT(*) FROM tbEmpresaActividad activity WHERE activity.IDEmpresa = e.IDEmpresa) AS activities,
+          (SELECT COUNT(*) FROM tbEmpresaActividad activity WHERE activity.IDEmpresa = e.IDEmpresa AND activity.IDOperario IS NOT NULL) AS commercialActivities,
+          (SELECT COUNT(*) FROM tbEmpresaOportunidad opportunity WHERE opportunity.IDEmpresa = e.IDEmpresa) AS opportunities
         FROM tbMaestroEmpresa e
         OUTER APPLY (
           SELECT TOP (1) c.IDCliente
@@ -555,11 +559,42 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
         ORDER BY CASE WHEN @focusOfferId != '' AND CAST(mentionedOfferId AS varchar(80)) = @focusOfferId THEN 0 WHEN mentionedOfferId IS NOT NULL THEN 1 ELSE 2 END, COALESCE(createdAt, activityDate) DESC, activityId DESC
         OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
       `, params),
+      biQuery(`
+        SELECT IDOperario AS operatorId, DescOperario AS operatorName, JefeEquipo AS teamLead
+        FROM vMntoEmpresaResponsable
+        WHERE IDEmpresa = @companyId
+        ORDER BY JefeEquipo DESC, DescOperario
+      `, params),
+      biQuery(`
+        SELECT TOP (100)
+          IDOportunidad AS opportunityId,
+          FechaEstadoVenta AS opportunityDate,
+          IDOperario AS operatorId,
+          DescOperario AS operatorName,
+          DescProducto AS product,
+          IDEstadoVenta AS statusId,
+          DescEstadoVenta AS statusDescription,
+          Importe AS amount,
+          IDOfertaComercial AS offerId,
+          NumOferta AS offerNumber,
+          CAST(Texto AS nvarchar(max)) AS description
+        FROM vMntoEmpresaOportunidades
+        WHERE IDEmpresa = @companyId
+        ORDER BY FechaEstadoVenta DESC, IDOportunidad DESC
+      `, params),
     ]);
 
     if (!account.companyId) return res.status(404).json({ error: 'Cuenta no encontrada.' });
     const page = paginatedRows(activities, params.page, params.pageSize);
-    return res.json({ data: { account: normalizeRows([account])[0], activities: page.data }, pagination: page.pagination });
+    return res.json({
+      data: {
+        account: normalizeRows([account])[0],
+        activities: page.data,
+        responsibles: normalizeRows(responsibles),
+        opportunities: normalizeRows(opportunities),
+      },
+      pagination: page.pagination,
+    });
   } catch (error) {
     console.error('BI account activities error', { message: error.message });
     return res.status(500).json({ error: 'No se pudieron consultar las actividades.', detail: error.message });

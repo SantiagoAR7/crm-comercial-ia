@@ -12,6 +12,8 @@ type Account = {
   customerCode?: string;
   activities: number;
   opportunities: number;
+  commercialActivities?: number;
+  observations?: string;
 };
 
 type Activity = {
@@ -33,8 +35,10 @@ type Activity = {
   mentionedOfferNumber?: string;
 };
 
+type Responsible = { operatorId: string; operatorName?: string; teamLead?: boolean };
+type AccountOpportunity = { opportunityId: string; opportunityDate?: string; operatorId?: string; operatorName?: string; product?: string; statusId?: string; statusDescription?: string; amount?: number; offerId?: string; offerNumber?: string; description?: string };
 type Pagination = { page: number; pageSize: number; total: number; pages: number };
-type AccountDetail = { account: Account; activities: Activity[]; pagination?: Pagination };
+type AccountDetail = { account: Account; activities: Activity[]; responsibles: Responsible[]; opportunities: AccountOpportunity[]; pagination?: Pagination };
 
 type ColumnSpec<T> = {
   key: string;
@@ -227,10 +231,26 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {focusOfferId && <span className={`rounded-full px-3 py-1 text-xs font-bold ${linkedActivities.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{linkedActivities.length ? `${linkedActivities.length} vinculada${linkedActivities.length === 1 ? '' : 's'} a la oferta` : 'Sin actividad vinculada a la oferta'}</span>}
-          <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.activities.length} actividades de la cuenta</span>
+          <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.account.activities ?? detail.pagination?.total ?? detail.activities.length} actividades</span>
+          <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-800">{detail.account.commercialActivities ?? 0} con comercial</span>
+          <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">{detail.account.opportunities ?? detail.opportunities.length} oportunidades</span>
           <ColumnToolbar columns={activityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
         </div>
       </div>
+      <div className="mb-4 grid gap-3 lg:grid-cols-3">
+        <article className="rounded-lg border border-slate-200 bg-white p-4 lg:col-span-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Observaciones de la cuenta</p>
+          <TextValue value={detail.account.observations} />
+        </article>
+        <article className="rounded-lg border border-slate-200 bg-white p-4">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Comerciales responsables</p>
+          {detail.responsibles.length ? <ul className="mt-2 space-y-2 text-sm">{detail.responsibles.map((responsible) => <li key={responsible.operatorId} className="flex items-center justify-between gap-2"><span className="font-semibold">{responsible.operatorName || responsible.operatorId}</span>{responsible.teamLead && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Responsable</span>}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Sin comercial responsable asignado.</p>}
+        </article>
+      </div>
+      <article className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-4 py-3"><p className="font-bold">Oportunidades asignadas</p><p className="text-xs text-slate-500">Incluye oportunidades con y sin oferta comercial.</p></div>
+        {detail.opportunities.length ? <div className="overflow-x-auto"><table className="min-w-full text-sm"><thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-3 py-2">Oportunidad</th><th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Comercial</th><th className="px-3 py-2">Producto</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Oferta</th><th className="px-3 py-2">Importe</th></tr></thead><tbody className="divide-y divide-slate-100">{detail.opportunities.map((opportunity) => <tr key={opportunity.opportunityId}><td className="px-3 py-2 font-semibold">{opportunity.opportunityId}</td><td className="px-3 py-2 whitespace-nowrap">{shortDate(opportunity.opportunityDate)}</td><td className="px-3 py-2">{opportunity.operatorName || opportunity.operatorId || 'Sin asignar'}</td><td className="px-3 py-2">{opportunity.product || 'Sin dato'}</td><td className="px-3 py-2">{opportunity.statusDescription || opportunity.statusId || 'Sin estado'}</td><td className="px-3 py-2">{opportunity.offerNumber || 'Sin oferta'}</td><td className="px-3 py-2 font-semibold">{money(opportunity.amount)}</td></tr>)}</tbody></table></div> : <p className="p-4 text-sm text-slate-500">Esta cuenta todavía no tiene oportunidades.</p>}
+      </article>
       <div className="max-h-[38rem] overflow-auto rounded-lg border border-slate-200 bg-white">
         <table className="min-w-max text-sm">
           <thead className="sticky top-0 z-10 bg-slate-100 text-left text-xs font-bold uppercase text-slate-600">
