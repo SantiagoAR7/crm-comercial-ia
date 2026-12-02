@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderOpen, Search, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Columns3, FolderOpen, Search, X } from 'lucide-react';
 
 type Account = {
   companyId: string;
@@ -33,6 +34,57 @@ type Activity = {
 };
 
 type AccountDetail = { account: Account; activities: Activity[] };
+
+type ColumnSpec<T> = {
+  key: string;
+  label: string;
+  value: (row: T) => unknown;
+  render?: (row: T) => ReactNode;
+  className?: string;
+};
+
+function filterText(value: unknown) {
+  if (value === null || value === undefined) return '';
+  return String(value).toLocaleLowerCase('es-ES');
+}
+
+function displayText(value: unknown) {
+  return value === null || value === undefined || value === '' ? 'Sin dato' : String(value);
+}
+
+function applyColumnFilters<T>(rows: T[], columns: ColumnSpec<T>[], filters: Record<string, string>) {
+  return rows.filter((row) => columns.every((column) => {
+    const filter = (filters[column.key] || '').trim().toLocaleLowerCase('es-ES');
+    return !filter || filterText(column.value(row)).includes(filter);
+  }));
+}
+
+function ColumnToolbar<T>({ columns, visible, onChange }: { columns: ColumnSpec<T>[]; visible: string[]; onChange: (keys: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((value) => !value)} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
+        <Columns3 size={17} /> Columnas {visible.length}/{columns.length}
+      </button>
+      {open && <div className="absolute right-0 z-30 mt-2 max-h-96 w-72 overflow-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+        <div className="mb-2 flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Columnas visibles</p>
+          <button type="button" onClick={() => onChange(columns.map((column) => column.key))} className="text-xs font-bold text-sky-700">Mostrar todas</button>
+        </div>
+        {columns.map((column) => {
+          const checked = visible.includes(column.key);
+          return <button key={column.key} type="button" onClick={() => onChange(checked ? visible.filter((key) => key !== column.key) : [...visible, column.key])} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50">
+            <span className={`grid h-5 w-5 place-items-center rounded border ${checked ? 'border-sky-700 bg-sky-700 text-white' : 'border-slate-300'}`}>{checked && <Check size={14} />}</span>{column.label}
+          </button>;
+        })}
+      </div>}
+    </div>
+  );
+}
+
+function FilterCell({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return <th className="px-2 pb-2"><input aria-label={`Filtrar ${label}`} value={value || ''} onChange={(event) => onChange(event.target.value)} placeholder="Filtrar…" className="w-full min-w-28 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium normal-case text-slate-700 outline-none focus:border-sky-500" /></th>;
+}
 
 type Opportunity = {
   opportunityId: string;
@@ -80,6 +132,23 @@ function TextValue({ value }: { value?: string }) {
   return <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{value || 'Sin información'}</p>;
 }
 
+const activityColumns: ColumnSpec<Activity>[] = [
+  { key: 'activityDate', label: 'Fecha', value: (row) => row.activityDate, render: (row) => shortDate(row.activityDate), className: 'whitespace-nowrap' },
+  { key: 'createdAt', label: 'Fecha alta', value: (row) => row.createdAt, render: (row) => shortDate(row.createdAt), className: 'whitespace-nowrap' },
+  { key: 'companyId', label: 'Cuenta', value: (row) => row.companyId, className: 'font-semibold' },
+  { key: 'accountDescription', label: 'Desc. cuenta', value: (row) => row.accountDescription },
+  { key: 'operatorDescription', label: 'Desc. operario', value: (row) => row.operatorDescription },
+  { key: 'productDescription', label: 'Desc. producto', value: (row) => row.productDescription },
+  { key: 'campaignDescription', label: 'Desc. campaña', value: (row) => row.campaignDescription },
+  { key: 'activityTypeDescription', label: 'Desc. tipo actividad', value: (row) => row.activityTypeDescription },
+  { key: 'activityStatusDescription', label: 'Desc. situación actividad', value: (row) => row.activityStatusDescription },
+  { key: 'activityTime', label: 'Hora', value: (row) => row.activityTime, render: (row) => row.activityTime ? new Date(row.activityTime).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Sin hora', className: 'whitespace-nowrap' },
+  { key: 'description', label: 'Texto', value: (row) => `${row.description || ''} ${row.mentionedOfferNumber || ''}`, className: 'max-w-md whitespace-pre-wrap' },
+  { key: 'businessName', label: 'Razón social', value: (row) => row.businessName },
+  { key: 'city', label: 'Población', value: (row) => row.city },
+  { key: 'mentionedOfferNumber', label: 'Oferta vinculada', value: (row) => row.mentionedOfferNumber },
+];
+
 function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
   return (
     <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
@@ -91,15 +160,19 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
 }
 
 function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetail; loading: boolean; focusOfferId?: string }) {
+  const [visibleColumns, setVisibleColumns] = useState(() => activityColumns.map((column) => column.key));
+  const [filters, setFilters] = useState<Record<string, string>>({});
   if (loading) return <p className="p-5 text-sm text-slate-500">Consultando actividades…</p>;
   if (!detail) return null;
 
   const linkedActivities = focusOfferId
     ? detail.activities.filter((activity) => String(activity.mentionedOfferId || '') === String(focusOfferId))
     : [];
-  const activities = focusOfferId
+  const orderedActivities = focusOfferId
     ? [...linkedActivities, ...detail.activities.filter((activity) => String(activity.mentionedOfferId || '') !== String(focusOfferId))]
     : detail.activities;
+  const activities = applyColumnFilters(orderedActivities, activityColumns, filters);
+  const columns = activityColumns.filter((column) => visibleColumns.includes(column.key));
 
   return (
     <div className="border-t border-slate-200 bg-slate-50 p-4">
@@ -108,36 +181,26 @@ function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetai
           <p className="font-bold text-slate-900">{detail.account.businessName || detail.account.companyId}</p>
           <p className="text-xs text-slate-500">Empresa {detail.account.companyId} · Cliente {detail.account.customerCode || 'sin código'}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {focusOfferId && <span className={`rounded-full px-3 py-1 text-xs font-bold ${linkedActivities.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{linkedActivities.length ? `${linkedActivities.length} vinculada${linkedActivities.length === 1 ? '' : 's'} a la oferta` : 'Sin actividad vinculada a la oferta'}</span>}
           <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.activities.length} actividades de la cuenta</span>
+          <ColumnToolbar columns={activityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
         </div>
       </div>
       <div className="max-h-[38rem] overflow-auto rounded-lg border border-slate-200 bg-white">
-        <table className="min-w-[150rem] text-sm">
+        <table className="min-w-max text-sm">
           <thead className="sticky top-0 z-10 bg-slate-100 text-left text-xs font-bold uppercase text-slate-600">
-            <tr><th className="px-3 py-3">Fecha</th><th className="px-3 py-3">Fecha alta</th><th className="px-3 py-3">Seleccionar</th><th className="px-3 py-3">Cuenta</th><th className="px-3 py-3">Desc. cuenta</th><th className="px-3 py-3">Desc. operario</th><th className="px-3 py-3">Desc. producto</th><th className="px-3 py-3">Desc. campaña</th><th className="px-3 py-3">Desc. tipo actividad</th><th className="px-3 py-3">Desc. situación actividad</th><th className="px-3 py-3">Hora</th><th className="px-3 py-3">Texto</th><th className="px-3 py-3">Razón social</th><th className="px-3 py-3">Población</th></tr>
+            <tr><th className="px-3 py-3">Seleccionar</th>{columns.map((column) => <th key={column.key} className="px-3 py-3">{column.label}</th>)}</tr>
+            <tr><th /><>{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => setFilters((current) => ({ ...current, [column.key]: value }))} />)}</></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {detail.activities.length === 0 && <tr><td colSpan={14} className="px-4 py-5 text-slate-500">Esta cuenta no tiene actividades.</td></tr>}
+            {activities.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay actividades que coincidan con los filtros.</td></tr>}
             {activities.map((activity) => {
               const isLinked = Boolean(focusOfferId) && String(activity.mentionedOfferId || '') === String(focusOfferId);
               return (
               <tr key={activity.activityId} className={`align-top ${isLinked ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-200' : 'hover:bg-slate-50'}`}>
-                <td className="px-3 py-3 whitespace-nowrap">{shortDate(activity.activityDate)}</td>
-                <td className="px-3 py-3 whitespace-nowrap">{shortDate(activity.createdAt)}</td>
                 <td className="px-3 py-3 text-center"><input type="checkbox" aria-label={`Seleccionar actividad ${activity.activityId}`} /></td>
-                <td className="px-3 py-3 font-semibold">{activity.companyId}</td>
-                <td className="px-3 py-3">{activity.accountDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.operatorDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.productDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.campaignDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.activityTypeDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.activityStatusDescription || 'Sin dato'}</td>
-                <td className="px-3 py-3 whitespace-nowrap">{activity.activityTime ? new Date(activity.activityTime).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Sin hora'}</td>
-                <td className="max-w-md px-3 py-3 whitespace-pre-wrap">{activity.description || 'Sin información'}{activity.mentionedOfferNumber && <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${isLinked ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-900'}`}>{isLinked ? 'Actividad vinculada · ' : 'Oferta · '}{activity.mentionedOfferNumber}</span>}</td>
-                <td className="px-3 py-3">{activity.businessName || 'Sin dato'}</td>
-                <td className="px-3 py-3">{activity.city || 'Sin dato'}</td>
+                {columns.map((column) => <td key={column.key} className={`px-3 py-3 ${column.className || ''}`}>{column.key === 'description' ? <>{activity.description || 'Sin información'}{activity.mentionedOfferNumber && <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${isLinked ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-900'}`}>{isLinked ? 'Actividad vinculada · ' : 'Oferta · '}{activity.mentionedOfferNumber}</span>}</> : column.render ? column.render(activity) : displayText(column.value(activity))}</td>)}
               </tr>
             );})}
           </tbody>
@@ -162,6 +225,15 @@ export function AccountsActivitiesView() {
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState('');
+  const accountColumns = useMemo<ColumnSpec<Account>[]>(() => [
+    { key: 'businessName', label: 'Cuenta', value: (row) => `${row.businessName || ''} ${row.companyId || ''}`, render: (row) => <><p className="font-semibold text-slate-900">{row.businessName || 'Sin razón social'}</p><p className="text-xs text-slate-500">{row.companyId}</p></> },
+    { key: 'customerCode', label: 'Código cliente', value: (row) => row.customerCode },
+    { key: 'city', label: 'Población', value: (row) => row.city },
+    { key: 'createdAt', label: 'Alta', value: (row) => row.createdAt, render: (row) => shortDate(row.createdAt) },
+    { key: 'activity', label: 'Actividad', value: (row) => `${row.activities} ${row.opportunities}`, render: (row) => <><span className="font-semibold">{row.activities}</span> actividades · {row.opportunities} oportunidades</> },
+  ], []);
+  const [visibleColumns, setVisibleColumns] = useState(() => accountColumns.map((column) => column.key));
+  const [filters, setFilters] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const timeout = window.setTimeout(async () => {
@@ -196,29 +268,30 @@ export function AccountsActivitiesView() {
     }
   }, [openId]);
 
+  const columns = accountColumns.filter((column) => visibleColumns.includes(column.key));
+  const filteredAccounts = applyColumnFilters(accounts, accountColumns, filters);
+
   return (
     <section className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-center">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-center">
         <SearchBox value={search} onChange={setSearch} placeholder="Buscar razón social, empresa, cliente o población" />
-        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${accounts.length} cuentas`}</p>
+        <ColumnToolbar columns={accountColumns} visible={visibleColumns} onChange={setVisibleColumns} />
+        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${filteredAccounts.length} de ${accounts.length} cuentas`}</p>
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500">
-              <tr><th className="px-4 py-3">Expediente</th><th className="px-4 py-3">Cuenta</th><th className="px-4 py-3">Código cliente</th><th className="px-4 py-3">Población</th><th className="px-4 py-3">Alta</th><th className="px-4 py-3">Actividad</th></tr>
+              <tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr>
+              <tr><th /><>{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => setFilters((current) => ({ ...current, [column.key]: value }))} />)}</></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {!loading && accounts.length === 0 && <tr><td colSpan={6} className="px-4 py-5 text-slate-500">No hay resultados.</td></tr>}
-              {accounts.map((account) => (
+              {!loading && filteredAccounts.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
+              {filteredAccounts.map((account) => (
                 <tr key={account.companyId} className="group hover:bg-slate-50">
                   <td className="px-4 py-3"><button type="button" onClick={() => openAccount(account.companyId)} className="inline-flex items-center gap-2 rounded-lg p-2 text-sky-700 hover:bg-sky-50" aria-label={`Abrir expediente ${account.businessName}`}><FolderOpen size={18} />{openId === account.companyId ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
-                  <td className="px-4 py-3"><p className="font-semibold text-slate-900">{account.businessName || 'Sin razón social'}</p><p className="text-xs text-slate-500">{account.companyId}</p></td>
-                  <td className="px-4 py-3">{account.customerCode || 'Sin código'}</td>
-                  <td className="px-4 py-3">{account.city || 'Sin población'}</td>
-                  <td className="px-4 py-3">{shortDate(account.createdAt)}</td>
-                  <td className="px-4 py-3"><span className="font-semibold">{account.activities}</span> actividades · {account.opportunities} oportunidades</td>
+                  {columns.map((column) => <td key={column.key} className="px-4 py-3">{column.render ? column.render(account) : displayText(column.value(account))}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -238,6 +311,22 @@ export function OpportunitiesView() {
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const opportunityColumns = useMemo<ColumnSpec<Opportunity>[]>(() => [
+    { key: 'companyId', label: 'ID empresa', value: (row) => row.companyId, className: 'font-semibold' },
+    { key: 'opportunityDate', label: 'Fecha', value: (row) => row.opportunityDate, render: (row) => shortDate(row.opportunityDate), className: 'whitespace-nowrap' },
+    { key: 'account', label: 'Cuenta', value: (row) => `${row.account || row.businessName || ''} ${row.offerNumber || ''}`, render: (row) => <><p className="font-semibold">{row.account || row.businessName || 'Sin dato'}</p>{row.offerNumber && <p className="text-xs font-semibold text-sky-700">Oferta {row.offerNumber}</p>}</> },
+    { key: 'product', label: 'Producto', value: (row) => row.product },
+    { key: 'seller', label: 'Vendedor', value: (row) => row.seller },
+    { key: 'opportunityStatus', label: 'ID estado venta', value: (row) => row.opportunityStatus },
+    { key: 'opportunityStatusDescription', label: 'Estado venta', value: (row) => row.opportunityStatusDescription },
+    { key: 'amount', label: 'Importe', value: (row) => row.amount, render: (row) => money(row.amount), className: 'font-semibold' },
+    { key: 'probability', label: 'Probabilidad', value: (row) => row.probability, render: (row) => `${Number(row.probability || 0).toLocaleString('es-ES', { maximumFractionDigits: 1 })}%` },
+    { key: 'advanceAmount', label: 'Imp. avance', value: (row) => row.advanceAmount, render: (row) => money(row.advanceAmount), className: 'font-semibold' },
+    { key: 'lossReason', label: 'Motivo pérdida', value: (row) => row.lossReason },
+    { key: 'offerNumber', label: 'N.º oferta', value: (row) => row.offerNumber },
+  ], []);
+  const [visibleColumns, setVisibleColumns] = useState(() => opportunityColumns.map((column) => column.key));
+  const [filters, setFilters] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const timeout = window.setTimeout(async () => {
@@ -272,33 +361,27 @@ export function OpportunitiesView() {
     }
   }
 
+  const columns = opportunityColumns.filter((column) => visibleColumns.includes(column.key));
+  const filteredRows = applyColumnFilters(rows, opportunityColumns, filters);
+
   return (
     <section className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-center">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-center">
         <SearchBox value={search} onChange={setSearch} placeholder="Buscar oportunidad, oferta, cliente o cuenta" />
-        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${rows.length} oportunidades`}</p>
+        <ColumnToolbar columns={opportunityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
+        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${filteredRows.length} de ${rows.length} oportunidades`}</p>
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-4 py-3">Expediente</th><th className="px-4 py-3">ID empresa</th><th className="px-4 py-3">Fecha</th><th className="px-4 py-3">Cuenta</th><th className="px-4 py-3">Producto</th><th className="px-4 py-3">Vendedor</th><th className="px-4 py-3">ID estado venta</th><th className="px-4 py-3">Estado venta</th><th className="px-4 py-3">Importe</th><th className="px-4 py-3">Probabilidad</th><th className="px-4 py-3">Imp. avance</th><th className="px-4 py-3">Motivo pérdida</th></tr></thead>
+            <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr><tr><th />{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => setFilters((current) => ({ ...current, [column.key]: value }))} />)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {!loading && rows.length === 0 && <tr><td colSpan={12} className="px-4 py-5 text-slate-500">No hay resultados.</td></tr>}
-              {rows.map((row) => (
+              {!loading && filteredRows.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
+              {filteredRows.map((row) => (
                 <tr key={row.opportunityId} className="hover:bg-slate-50">
                   <td className="px-4 py-3"><button type="button" onClick={() => openOpportunity(row)} className="inline-flex items-center gap-2 rounded-lg p-2 text-sky-700 hover:bg-sky-50" aria-label={`Abrir oportunidad ${row.opportunityId}`}><FolderOpen size={18} />{selected?.opportunityId === row.opportunityId ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
-                  <td className="px-4 py-3 font-semibold">{row.companyId}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">{shortDate(row.opportunityDate)}</td>
-                  <td className="px-4 py-3"><p className="font-semibold">{row.account || row.businessName || 'Sin dato'}</p>{row.offerNumber && <p className="text-xs font-semibold text-sky-700">Oferta {row.offerNumber}</p>}</td>
-                  <td className="px-4 py-3">{row.product || 'Sin dato'}</td>
-                  <td className="px-4 py-3">{row.seller || 'Sin dato'}</td>
-                  <td className="px-4 py-3">{row.opportunityStatus || 'Sin dato'}</td>
-                  <td className="px-4 py-3">{row.opportunityStatusDescription || 'Sin dato'}</td>
-                  <td className="px-4 py-3 font-semibold">{money(row.amount)}</td>
-                  <td className="px-4 py-3">{Number(row.probability || 0).toLocaleString('es-ES', { maximumFractionDigits: 1 })}%</td>
-                  <td className="px-4 py-3 font-semibold">{money(row.advanceAmount)}</td>
-                  <td className="px-4 py-3">{row.lossReason || 'Sin motivo'}</td>
+                  {columns.map((column) => <td key={column.key} className={`px-4 py-3 ${column.className || ''}`}>{column.render ? column.render(row) : displayText(column.value(row))}</td>)}
                 </tr>
               ))}
             </tbody>
