@@ -175,6 +175,17 @@ const activityColumns: ColumnSpec<Activity>[] = [
   { key: 'mentionedOfferNumber', label: 'Oferta vinculada', value: (row) => row.mentionedOfferNumber },
 ];
 
+const accountOpportunityColumns: ColumnSpec<AccountOpportunity>[] = [
+  { key: 'opportunityId', label: 'Oportunidad', value: (row) => row.opportunityId, className: 'font-semibold' },
+  { key: 'opportunityDate', label: 'Fecha', value: (row) => row.opportunityDate, render: (row) => shortDate(row.opportunityDate), className: 'whitespace-nowrap' },
+  { key: 'operatorName', label: 'Comercial', value: (row) => row.operatorName || row.operatorId },
+  { key: 'product', label: 'Producto', value: (row) => row.product },
+  { key: 'statusDescription', label: 'Estado', value: (row) => row.statusDescription || row.statusId },
+  { key: 'offerNumber', label: 'Oferta', value: (row) => row.offerNumber },
+  { key: 'amount', label: 'Importe', value: (row) => row.amount, render: (row) => money(row.amount), className: 'font-semibold' },
+  { key: 'description', label: 'Texto', value: (row) => row.description, className: 'max-w-md whitespace-pre-wrap' },
+];
+
 function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
   return (
     <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
@@ -186,21 +197,26 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
 }
 
 function ActivityList({ detail: initialDetail, loading: parentLoading, focusOfferId }: { detail?: AccountDetail; loading: boolean; focusOfferId?: string }) {
+  const [tab, setTab] = useState<'general' | 'activities' | 'opportunities'>(focusOfferId ? 'opportunities' : 'general');
   const [visibleColumns, setVisibleColumns] = usePersistentColumns('davofrio-bi-activity-columns', activityColumns);
+  const [visibleOpportunityColumns, setVisibleOpportunityColumns] = usePersistentColumns('davofrio-bi-account-opportunity-columns', accountOpportunityColumns);
+  const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [opportunitySearch, setOpportunitySearch] = useState('');
+  const [opportunityFilters, setOpportunityFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0);
   const [detail, setDetail] = useState(initialDetail);
   const [loading, setLoading] = useState(parentLoading);
   const [error, setError] = useState('');
 
-  useEffect(() => { setDetail(initialDetail); setPage(0); setFilters({}); }, [initialDetail?.account.companyId]);
+  useEffect(() => { setDetail(initialDetail); setPage(0); setSearch(''); setFilters({}); setOpportunitySearch(''); setOpportunityFilters({}); setTab(focusOfferId ? 'opportunities' : 'general'); }, [focusOfferId, initialDetail?.account.companyId]);
   useEffect(() => {
     if (!initialDetail?.account.companyId) return;
-    if (page === 0 && !Object.values(filters).some((value) => value.trim()) && initialDetail) { setDetail(initialDetail); setLoading(parentLoading); return; }
+    if (page === 0 && !search.trim() && !Object.values(filters).some((value) => value.trim()) && initialDetail) { setDetail(initialDetail); setLoading(parentLoading); return; }
     const timeout = window.setTimeout(async () => {
       setLoading(true); setError('');
       try {
-        const params = filterQuery(filters); params.set('page', String(page)); params.set('pageSize', '50');
+        const params = filterQuery(filters); params.set('search', search); params.set('page', String(page)); params.set('pageSize', '50');
         if (focusOfferId) params.set('focusOfferId', focusOfferId);
         const payload = await getPayload<AccountDetail>(`/api/bi/commercial/accounts/${encodeURIComponent(initialDetail.account.companyId)}/activities?${params}`);
         setDetail({ ...payload.data, pagination: payload.pagination });
@@ -208,7 +224,7 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
       finally { setLoading(false); }
     }, 300);
     return () => window.clearTimeout(timeout);
-  }, [filters, focusOfferId, initialDetail, page, parentLoading]);
+  }, [filters, focusOfferId, initialDetail, page, parentLoading, search]);
 
   if (loading && !detail) return <p className="p-5 text-sm text-slate-500">Consultando actividades…</p>;
   if (!detail) return null;
@@ -221,6 +237,17 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
     : detail.activities;
   const activities = orderedActivities;
   const columns = activityColumns.filter((column) => visibleColumns.includes(column.key));
+  const opportunityColumns = accountOpportunityColumns.filter((column) => visibleOpportunityColumns.includes(column.key));
+  const normalizedOpportunitySearch = opportunitySearch.trim().toLocaleLowerCase('es');
+  const opportunities = detail.opportunities.filter((opportunity) => {
+    const matchesGeneral = !normalizedOpportunitySearch || accountOpportunityColumns.some((column) => displayText(column.value(opportunity)).toLocaleLowerCase('es').includes(normalizedOpportunitySearch));
+    const matchesColumns = Object.entries(opportunityFilters).every(([key, value]) => {
+      if (!value.trim()) return true;
+      const column = accountOpportunityColumns.find((candidate) => candidate.key === key);
+      return column ? displayText(column.value(opportunity)).toLocaleLowerCase('es').includes(value.trim().toLocaleLowerCase('es')) : true;
+    });
+    return matchesGeneral && matchesColumns;
+  });
 
   return (
     <div className="border-t border-slate-200 bg-slate-50 p-4">
@@ -234,10 +261,12 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
           <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.account.activities ?? detail.pagination?.total ?? detail.activities.length} actividades</span>
           <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-800">{detail.account.commercialActivities ?? 0} con comercial</span>
           <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">{detail.account.opportunities ?? detail.opportunities.length} oportunidades</span>
-          <ColumnToolbar columns={activityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
         </div>
       </div>
-      <div className="mb-4 grid gap-3 lg:grid-cols-3">
+      <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200">
+        {([['general', 'Datos generales'], ['activities', 'Actividades'], ['opportunities', 'Oportunidades']] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} className={`border-b-2 px-4 py-3 text-sm font-bold ${tab === key ? 'border-sky-700 text-sky-800' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{label}</button>)}
+      </div>
+      {tab === 'general' && <div className="grid gap-3 lg:grid-cols-3">
         <article className="rounded-lg border border-slate-200 bg-white p-4 lg:col-span-2">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Observaciones de la cuenta</p>
           <TextValue value={detail.account.observations} />
@@ -246,11 +275,17 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Comerciales responsables</p>
           {detail.responsibles.length ? <ul className="mt-2 space-y-2 text-sm">{detail.responsibles.map((responsible) => <li key={responsible.operatorId} className="flex items-center justify-between gap-2"><span className="font-semibold">{responsible.operatorName || responsible.operatorId}</span>{responsible.teamLead && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Responsable</span>}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Sin comercial responsable asignado.</p>}
         </article>
-      </div>
-      <article className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
+      </div>}
+      {tab === 'opportunities' && <article className="overflow-hidden rounded-lg border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3"><p className="font-bold">Oportunidades asignadas</p><p className="text-xs text-slate-500">Incluye oportunidades con y sin oferta comercial.</p></div>
-        {detail.opportunities.length ? <div className="overflow-x-auto"><table className="min-w-full text-sm"><thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-3 py-2">Oportunidad</th><th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Comercial</th><th className="px-3 py-2">Producto</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2">Oferta</th><th className="px-3 py-2">Importe</th></tr></thead><tbody className="divide-y divide-slate-100">{detail.opportunities.map((opportunity) => <tr key={opportunity.opportunityId}><td className="px-3 py-2 font-semibold">{opportunity.opportunityId}</td><td className="px-3 py-2 whitespace-nowrap">{shortDate(opportunity.opportunityDate)}</td><td className="px-3 py-2">{opportunity.operatorName || opportunity.operatorId || 'Sin asignar'}</td><td className="px-3 py-2">{opportunity.product || 'Sin dato'}</td><td className="px-3 py-2">{opportunity.statusDescription || opportunity.statusId || 'Sin estado'}</td><td className="px-3 py-2">{opportunity.offerNumber || 'Sin oferta'}</td><td className="px-3 py-2 font-semibold">{money(opportunity.amount)}</td></tr>)}</tbody></table></div> : <p className="p-4 text-sm text-slate-500">Esta cuenta todavía no tiene oportunidades.</p>}
-      </article>
+        <div className="grid gap-3 border-b border-slate-200 p-3 md:grid-cols-[1fr_auto]"><SearchBox value={opportunitySearch} onChange={setOpportunitySearch} placeholder="Buscar en todas las columnas de oportunidades" /><ColumnToolbar columns={accountOpportunityColumns} visible={visibleOpportunityColumns} onChange={setVisibleOpportunityColumns} /></div>
+        {detail.opportunities.length ? <div className="overflow-x-auto"><table className="min-w-full text-sm"><thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr>{opportunityColumns.map((column) => <th key={column.key} className="px-3 py-2">{column.label}</th>)}</tr><tr>{opportunityColumns.map((column) => <FilterCell key={column.key} label={column.label} value={opportunityFilters[column.key] || ''} onChange={(value) => setOpportunityFilters((current) => ({ ...current, [column.key]: value }))} />)}</tr></thead><tbody className="divide-y divide-slate-100">{opportunities.map((opportunity) => <tr key={opportunity.opportunityId} className={focusOfferId && String(opportunity.offerId || '') === String(focusOfferId) ? 'bg-emerald-50' : ''}>{opportunityColumns.map((column) => <td key={column.key} className={`px-3 py-2 ${column.className || ''}`}>{column.render ? column.render(opportunity) : displayText(column.value(opportunity))}</td>)}</tr>)}{opportunities.length === 0 && <tr><td colSpan={opportunityColumns.length} className="px-4 py-5 text-slate-500">No hay oportunidades que coincidan con los filtros.</td></tr>}</tbody></table></div> : <p className="p-4 text-sm text-slate-500">Esta cuenta todavía no tiene oportunidades.</p>}
+      </article>}
+      {tab === 'activities' && <>
+      <div className="mb-3 grid gap-3 md:grid-cols-[1fr_auto]">
+        <SearchBox value={search} onChange={(value) => { setSearch(value); setPage(0); }} placeholder="Buscar en todas las columnas de actividades" />
+        <ColumnToolbar columns={activityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
+      </div>
       <div className="max-h-[38rem] overflow-auto rounded-lg border border-slate-200 bg-white">
         <table className="min-w-max text-sm">
           <thead className="sticky top-0 z-10 bg-slate-100 text-left text-xs font-bold uppercase text-slate-600">
@@ -272,6 +307,7 @@ function ActivityList({ detail: initialDetail, loading: parentLoading, focusOffe
       </div>
       {error && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       <PaginationControls pagination={detail.pagination || { page: 0, pageSize: 50, total: detail.activities.length, pages: detail.activities.length ? 1 : 0 }} loading={loading} onPage={setPage} />
+      </>}
     </div>
   );
 }

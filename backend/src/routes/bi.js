@@ -542,7 +542,8 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
           WHERE a.IDEmpresa = @companyId
         )
         SELECT *, COUNT(*) OVER() AS totalRows FROM activities
-        WHERE (@activityDateFilter = '' OR CONVERT(varchar(30), activityDate, 126) LIKE @activityDateLike)
+        WHERE (@search = '' OR CAST(activityId AS varchar(50)) LIKE @searchLike OR companyId LIKE @searchLike OR accountDescription LIKE @searchLike OR operatorDescription LIKE @searchLike OR productDescription LIKE @searchLike OR campaignDescription LIKE @searchLike OR activityTypeDescription LIKE @searchLike OR activityStatusDescription LIKE @searchLike OR description LIKE @searchLike OR businessName LIKE @searchLike OR city LIKE @searchLike OR mentionedOfferNumber LIKE @searchLike)
+          AND (@activityDateFilter = '' OR CONVERT(varchar(30), activityDate, 126) LIKE @activityDateLike)
           AND (@createdAtFilter = '' OR CONVERT(varchar(30), createdAt, 126) LIKE @createdAtLike)
           AND (@companyIdFilter = '' OR companyId LIKE @companyIdLike)
           AND (@accountDescriptionFilter = '' OR accountDescription LIKE @accountDescriptionLike)
