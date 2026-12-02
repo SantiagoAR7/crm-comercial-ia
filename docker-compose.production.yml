@@ -21,6 +21,7 @@ services:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: "https://crm.iadavofrio.com"
+        NEXT_PUBLIC_BI_COMMERCIAL_ENABLED: ${NEXT_PUBLIC_BI_COMMERCIAL_ENABLED:-false}
     restart: unless-stopped
     container_name: davofrio-crm-web
     environment:

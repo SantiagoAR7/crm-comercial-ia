@@ -1,6 +1,7 @@
 # Dependencias y compilados
 node_modules/
 .next/
+.next-verify/
 dist/
 build/
 coverage/

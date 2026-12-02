@@ -23,8 +23,8 @@ import {
 } from 'lucide-react';
 import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
 
-// Bloqueo temporal solicitado: cambiar a true únicamente cuando Comercial esté autorizado.
-const commercialEnabled = false;
+// Fail closed: la navegación se compila únicamente cuando el desarrollador la habilita.
+const commercialEnabled = process.env.NEXT_PUBLIC_BI_COMMERCIAL_ENABLED === 'true';
 
 type MetricFormat = 'currency' | 'number' | 'percent';
 type ModuleMetric = { label: string; value: number; format: MetricFormat };

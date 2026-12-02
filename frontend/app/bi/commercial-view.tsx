@@ -33,7 +33,8 @@ type Activity = {
   mentionedOfferNumber?: string;
 };
 
-type AccountDetail = { account: Account; activities: Activity[] };
+type Pagination = { page: number; pageSize: number; total: number; pages: number };
+type AccountDetail = { account: Account; activities: Activity[]; pagination?: Pagination };
 
 type ColumnSpec<T> = {
   key: string;
@@ -43,20 +44,8 @@ type ColumnSpec<T> = {
   className?: string;
 };
 
-function filterText(value: unknown) {
-  if (value === null || value === undefined) return '';
-  return String(value).toLocaleLowerCase('es-ES');
-}
-
 function displayText(value: unknown) {
   return value === null || value === undefined || value === '' ? 'Sin dato' : String(value);
-}
-
-function applyColumnFilters<T>(rows: T[], columns: ColumnSpec<T>[], filters: Record<string, string>) {
-  return rows.filter((row) => columns.every((column) => {
-    const filter = (filters[column.key] || '').trim().toLocaleLowerCase('es-ES');
-    return !filter || filterText(column.value(row)).includes(filter);
-  }));
 }
 
 function ColumnToolbar<T>({ columns, visible, onChange }: { columns: ColumnSpec<T>[]; visible: string[]; onChange: (keys: string[]) => void }) {
@@ -80,6 +69,39 @@ function ColumnToolbar<T>({ columns, visible, onChange }: { columns: ColumnSpec<
       </div>}
     </div>
   );
+}
+
+function usePersistentColumns<T>(storageKey: string, columns: ColumnSpec<T>[]) {
+  const all = useMemo(() => columns.map((column) => column.key), [columns]);
+  const [visible, setVisible] = useState<string[]>(all);
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(stored)) {
+        const valid = stored.filter((key): key is string => typeof key === 'string' && all.includes(key));
+        if (valid.length) setVisible(valid);
+      }
+    } catch { /* Prefer the complete default when browser storage is unavailable. */ }
+  }, [all, storageKey]);
+  const update = useCallback((keys: string[]) => {
+    const valid = keys.filter((key) => all.includes(key));
+    setVisible(valid.length ? valid : all);
+    try { window.localStorage.setItem(storageKey, JSON.stringify(valid.length ? valid : all)); } catch { /* Non-critical preference. */ }
+  }, [all, storageKey]);
+  return [visible, update] as const;
+}
+
+function filterQuery(filters: Record<string, string>) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value.trim()) params.set(`filter_${key}`, value.trim());
+  return params;
+}
+
+function PaginationControls({ pagination, loading, onPage }: { pagination: Pagination; loading: boolean; onPage: (page: number) => void }) {
+  return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+    <span>{pagination.total.toLocaleString('es-ES')} resultados · página {pagination.total ? pagination.page + 1 : 0} de {pagination.pages}</span>
+    <div className="flex gap-2"><button type="button" disabled={loading || pagination.page <= 0} onClick={() => onPage(pagination.page - 1)} className="rounded-lg border bg-white px-3 py-1.5 font-semibold disabled:opacity-40">Anterior</button><button type="button" disabled={loading || pagination.page + 1 >= pagination.pages} onClick={() => onPage(pagination.page + 1)} className="rounded-lg border bg-white px-3 py-1.5 font-semibold disabled:opacity-40">Siguiente</button></div>
+  </div>;
 }
 
 function FilterCell({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
@@ -159,10 +181,32 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
   );
 }
 
-function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetail; loading: boolean; focusOfferId?: string }) {
-  const [visibleColumns, setVisibleColumns] = useState(() => activityColumns.map((column) => column.key));
+function ActivityList({ detail: initialDetail, loading: parentLoading, focusOfferId }: { detail?: AccountDetail; loading: boolean; focusOfferId?: string }) {
+  const [visibleColumns, setVisibleColumns] = usePersistentColumns('davofrio-bi-activity-columns', activityColumns);
   const [filters, setFilters] = useState<Record<string, string>>({});
-  if (loading) return <p className="p-5 text-sm text-slate-500">Consultando actividades…</p>;
+  const [page, setPage] = useState(0);
+  const [detail, setDetail] = useState(initialDetail);
+  const [loading, setLoading] = useState(parentLoading);
+  const [error, setError] = useState('');
+
+  useEffect(() => { setDetail(initialDetail); setPage(0); setFilters({}); }, [initialDetail?.account.companyId]);
+  useEffect(() => {
+    if (!initialDetail?.account.companyId) return;
+    if (page === 0 && !Object.values(filters).some((value) => value.trim()) && initialDetail) { setDetail(initialDetail); setLoading(parentLoading); return; }
+    const timeout = window.setTimeout(async () => {
+      setLoading(true); setError('');
+      try {
+        const params = filterQuery(filters); params.set('page', String(page)); params.set('pageSize', '50');
+        if (focusOfferId) params.set('focusOfferId', focusOfferId);
+        const payload = await getPayload<AccountDetail>(`/api/bi/commercial/accounts/${encodeURIComponent(initialDetail.account.companyId)}/activities?${params}`);
+        setDetail({ ...payload.data, pagination: payload.pagination });
+      } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudieron consultar las actividades.'); }
+      finally { setLoading(false); }
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [filters, focusOfferId, initialDetail, page, parentLoading]);
+
+  if (loading && !detail) return <p className="p-5 text-sm text-slate-500">Consultando actividades…</p>;
   if (!detail) return null;
 
   const linkedActivities = focusOfferId
@@ -171,7 +215,7 @@ function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetai
   const orderedActivities = focusOfferId
     ? [...linkedActivities, ...detail.activities.filter((activity) => String(activity.mentionedOfferId || '') !== String(focusOfferId))]
     : detail.activities;
-  const activities = applyColumnFilters(orderedActivities, activityColumns, filters);
+  const activities = orderedActivities;
   const columns = activityColumns.filter((column) => visibleColumns.includes(column.key));
 
   return (
@@ -206,20 +250,24 @@ function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetai
           </tbody>
         </table>
       </div>
+      {error && <p className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      <PaginationControls pagination={detail.pagination || { page: 0, pageSize: 50, total: detail.activities.length, pages: detail.activities.length ? 1 : 0 }} loading={loading} onPage={setPage} />
     </div>
   );
 }
 
-async function getJson(url: string) {
+async function getPayload<T>(url: string): Promise<{ data: T; pagination?: Pagination }> {
   const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
   const body = await response.json();
   if (!response.ok) throw new Error(body.detail || body.error || 'No se pudo completar la consulta.');
-  return body.data;
+  return body;
 }
 
 export function AccountsActivitiesView() {
   const [search, setSearch] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({ page: 0, pageSize: 50, total: 0, pages: 0 });
+  const [page, setPage] = useState(0);
   const [openId, setOpenId] = useState('');
   const [detail, setDetail] = useState<AccountDetail>();
   const [loading, setLoading] = useState(true);
@@ -232,7 +280,7 @@ export function AccountsActivitiesView() {
     { key: 'createdAt', label: 'Alta', value: (row) => row.createdAt, render: (row) => shortDate(row.createdAt) },
     { key: 'activity', label: 'Actividad', value: (row) => `${row.activities} ${row.opportunities}`, render: (row) => <><span className="font-semibold">{row.activities}</span> actividades · {row.opportunities} oportunidades</> },
   ], []);
-  const [visibleColumns, setVisibleColumns] = useState(() => accountColumns.map((column) => column.key));
+  const [visibleColumns, setVisibleColumns] = usePersistentColumns('davofrio-bi-account-columns', accountColumns);
   const [filters, setFilters] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -240,15 +288,18 @@ export function AccountsActivitiesView() {
       setLoading(true);
       setError('');
       try {
-        setAccounts(await getJson(`/api/bi/commercial/accounts?search=${encodeURIComponent(search)}&limit=75`));
+        const params = filterQuery(filters); params.set('search', search); params.set('page', String(page)); params.set('pageSize', '50');
+        const payload = await getPayload<Account[]>(`/api/bi/commercial/accounts?${params}`);
+        setAccounts(payload.data);
+        setPagination(payload.pagination || { page, pageSize: 50, total: payload.data.length, pages: payload.data.length ? 1 : 0 });
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Error desconocido.');
       } finally {
         setLoading(false);
       }
-    }, 250);
+    }, 300);
     return () => window.clearTimeout(timeout);
-  }, [search]);
+  }, [filters, page, search]);
 
   const openAccount = useCallback(async (companyId: string) => {
     if (openId === companyId) {
@@ -260,7 +311,8 @@ export function AccountsActivitiesView() {
     setDetail(undefined);
     setDetailLoading(true);
     try {
-      setDetail(await getJson(`/api/bi/commercial/accounts/${encodeURIComponent(companyId)}/activities`));
+      const payload = await getPayload<AccountDetail>(`/api/bi/commercial/accounts/${encodeURIComponent(companyId)}/activities?page=0&pageSize=50`);
+      setDetail({ ...payload.data, pagination: payload.pagination });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Error desconocido.');
     } finally {
@@ -269,14 +321,12 @@ export function AccountsActivitiesView() {
   }, [openId]);
 
   const columns = accountColumns.filter((column) => visibleColumns.includes(column.key));
-  const filteredAccounts = applyColumnFilters(accounts, accountColumns, filters);
-
   return (
     <section className="space-y-4">
       <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-center">
-        <SearchBox value={search} onChange={setSearch} placeholder="Buscar razón social, empresa, cliente o población" />
+        <SearchBox value={search} onChange={(value) => { setSearch(value); setPage(0); }} placeholder="Buscar razón social, empresa, cliente o población" />
         <ColumnToolbar columns={accountColumns} visible={visibleColumns} onChange={setVisibleColumns} />
-        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${filteredAccounts.length} de ${accounts.length} cuentas`}</p>
+        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${accounts.length} de ${pagination.total} cuentas`}</p>
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -284,11 +334,11 @@ export function AccountsActivitiesView() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500">
               <tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr>
-              <tr><th /><>{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => setFilters((current) => ({ ...current, [column.key]: value }))} />)}</></tr>
+              <tr><th /><>{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => { setFilters((current) => ({ ...current, [column.key]: value })); setPage(0); }} />)}</></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {!loading && filteredAccounts.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
-              {filteredAccounts.map((account) => (
+              {!loading && accounts.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
+              {accounts.map((account) => (
                 <tr key={account.companyId} className="group hover:bg-slate-50">
                   <td className="px-4 py-3"><button type="button" onClick={() => openAccount(account.companyId)} className="inline-flex items-center gap-2 rounded-lg p-2 text-sky-700 hover:bg-sky-50" aria-label={`Abrir expediente ${account.businessName}`}><FolderOpen size={18} />{openId === account.companyId ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
                   {columns.map((column) => <td key={column.key} className="px-4 py-3">{column.render ? column.render(account) : displayText(column.value(account))}</td>)}
@@ -298,6 +348,7 @@ export function AccountsActivitiesView() {
           </table>
         </div>
         {openId && <ActivityList detail={detail} loading={detailLoading} />}
+        <PaginationControls pagination={pagination} loading={loading} onPage={(next) => { setOpenId(''); setDetail(undefined); setPage(next); }} />
       </div>
     </section>
   );
@@ -306,6 +357,8 @@ export function AccountsActivitiesView() {
 export function OpportunitiesView() {
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<Opportunity[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({ page: 0, pageSize: 50, total: 0, pages: 0 });
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Opportunity>();
   const [accountDetail, setAccountDetail] = useState<AccountDetail>();
   const [activitiesLoading, setActivitiesLoading] = useState(false);
@@ -325,7 +378,7 @@ export function OpportunitiesView() {
     { key: 'lossReason', label: 'Motivo pérdida', value: (row) => row.lossReason },
     { key: 'offerNumber', label: 'N.º oferta', value: (row) => row.offerNumber },
   ], []);
-  const [visibleColumns, setVisibleColumns] = useState(() => opportunityColumns.map((column) => column.key));
+  const [visibleColumns, setVisibleColumns] = usePersistentColumns('davofrio-bi-opportunity-columns', opportunityColumns);
   const [filters, setFilters] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -333,15 +386,18 @@ export function OpportunitiesView() {
       setLoading(true);
       setError('');
       try {
-        setRows(await getJson(`/api/bi/commercial/opportunities?search=${encodeURIComponent(search)}&limit=75`));
+        const params = filterQuery(filters); params.set('search', search); params.set('page', String(page)); params.set('pageSize', '50');
+        const payload = await getPayload<Opportunity[]>(`/api/bi/commercial/opportunities?${params}`);
+        setRows(payload.data);
+        setPagination(payload.pagination || { page, pageSize: 50, total: payload.data.length, pages: payload.data.length ? 1 : 0 });
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Error desconocido.');
       } finally {
         setLoading(false);
       }
-    }, 250);
+    }, 300);
     return () => window.clearTimeout(timeout);
-  }, [search]);
+  }, [filters, page, search]);
 
   async function openOpportunity(row: Opportunity) {
     if (selected?.opportunityId === row.opportunityId) {
@@ -353,7 +409,10 @@ export function OpportunitiesView() {
     setAccountDetail(undefined);
     setActivitiesLoading(true);
     try {
-      setAccountDetail(await getJson(`/api/bi/commercial/accounts/${encodeURIComponent(row.companyId)}/activities`));
+      const params = new URLSearchParams({ page: '0', pageSize: '50' });
+      if (row.offerId) params.set('focusOfferId', row.offerId);
+      const payload = await getPayload<AccountDetail>(`/api/bi/commercial/accounts/${encodeURIComponent(row.companyId)}/activities?${params}`);
+      setAccountDetail({ ...payload.data, pagination: payload.pagination });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Error desconocido.');
     } finally {
@@ -362,23 +421,21 @@ export function OpportunitiesView() {
   }
 
   const columns = opportunityColumns.filter((column) => visibleColumns.includes(column.key));
-  const filteredRows = applyColumnFilters(rows, opportunityColumns, filters);
-
   return (
     <section className="space-y-4">
       <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-center">
-        <SearchBox value={search} onChange={setSearch} placeholder="Buscar oportunidad, oferta, cliente o cuenta" />
+        <SearchBox value={search} onChange={(value) => { setSearch(value); setPage(0); }} placeholder="Buscar oportunidad, oferta, cliente o cuenta" />
         <ColumnToolbar columns={opportunityColumns} visible={visibleColumns} onChange={setVisibleColumns} />
-        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${filteredRows.length} de ${rows.length} oportunidades`}</p>
+        <p className="text-sm font-semibold text-slate-500">{loading ? 'Consultando…' : `${rows.length} de ${pagination.total} oportunidades`}</p>
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr><tr><th />{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => setFilters((current) => ({ ...current, [column.key]: value }))} />)}</tr></thead>
+            <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr><tr><th />{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => { setFilters((current) => ({ ...current, [column.key]: value })); setPage(0); }} />)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {!loading && filteredRows.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
-              {filteredRows.map((row) => (
+              {!loading && rows.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
+              {rows.map((row) => (
                 <tr key={row.opportunityId} className="hover:bg-slate-50">
                   <td className="px-4 py-3"><button type="button" onClick={() => openOpportunity(row)} className="inline-flex items-center gap-2 rounded-lg p-2 text-sky-700 hover:bg-sky-50" aria-label={`Abrir oportunidad ${row.opportunityId}`}><FolderOpen size={18} />{selected?.opportunityId === row.opportunityId ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
                   {columns.map((column) => <td key={column.key} className={`px-4 py-3 ${column.className || ''}`}>{column.render ? column.render(row) : displayText(column.value(row))}</td>)}
@@ -404,6 +461,7 @@ export function OpportunitiesView() {
             <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white"><div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3"><FolderOpen size={18} className="text-sky-700" /><div><p className="font-bold">Cuenta CRM y actividades</p><p className="text-xs text-slate-500">Relación por empresa {selected.companyId}{selected.offerNumber ? ` · oferta ${selected.offerNumber}` : ''}</p></div></div><ActivityList detail={accountDetail} loading={activitiesLoading} focusOfferId={selected.offerId} /></div>
           </div>
         )}
+        <PaginationControls pagination={pagination} loading={loading} onPage={(next) => { setSelected(undefined); setAccountDetail(undefined); setPage(next); }} />
       </div>
     </section>
   );

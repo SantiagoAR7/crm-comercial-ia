@@ -27,6 +27,28 @@ function searchParams(req) {
   return { search, searchLike: `%${search}%`, limit };
 }
 
+function commercialParams(req, filterKeys = []) {
+  const search = String(req.query.search || '').trim().slice(0, 120);
+  const page = Math.max(0, Math.min(Number(req.query.page || 0) || 0, 100000));
+  const pageSize = Math.max(10, Math.min(Number(req.query.pageSize || 50) || 50, 100));
+  const params = { search, searchLike: `%${search}%`, page, pageSize, offset: page * pageSize };
+  for (const key of filterKeys) {
+    const value = String(req.query[`filter_${key}`] || '').trim().slice(0, 120);
+    params[`${key}Filter`] = value;
+    params[`${key}Like`] = `%${value}%`;
+  }
+  return params;
+}
+
+function paginatedRows(rows, page, pageSize) {
+  const normalized = normalizeRows(rows);
+  const total = asNumber(normalized[0]?.totalRows);
+  return {
+    data: normalized.map(({ totalRows: _totalRows, ...row }) => row),
+    pagination: { page, pageSize, total, pages: total ? Math.ceil(total / pageSize) : 0 },
+  };
+}
+
 function monthParams(req) {
   const year = Number(req.query.year || req.query.anio || new Date().getFullYear());
   const month = req.query.month || req.query.mes ? Number(req.query.month || req.query.mes) : null;
@@ -422,8 +444,8 @@ biRouter.get('/connection', async (_req, res) => {
 });
 
 biRouter.use('/commercial', (_req, res, next) => {
-  // Bloqueo temporal solicitado: retirar solo cuando Comercial esté autorizado.
-  const commercialLocked = true;
+  // Fail closed: Comercial solo se expone cuando el desarrollador lo habilita expresamente.
+  const commercialLocked = process.env.BI_COMMERCIAL_ENABLED !== 'true';
   if (commercialLocked) {
     return res.status(404).json({ error: 'Módulo comercial no disponible.' });
   }
@@ -432,32 +454,38 @@ biRouter.use('/commercial', (_req, res, next) => {
 
 biRouter.get('/commercial/accounts', async (req, res) => {
   try {
-    const params = searchParams(req);
+    const params = commercialParams(req, ['businessName', 'customerCode', 'city', 'createdAt', 'activity']);
     const rows = await biQuery(`
-      SELECT TOP (@limit)
-        e.IDEmpresa AS companyId,
-        e.RazonSocial AS businessName,
-        e.Poblacion AS city,
-        e.FechaAlta AS createdAt,
-        customer.IDCliente AS customerCode,
-        (SELECT COUNT(*) FROM tbEmpresaActividad a WHERE a.IDEmpresa = e.IDEmpresa) AS activities,
-        (SELECT COUNT(*) FROM tbEmpresaOportunidad o WHERE o.IDEmpresa = e.IDEmpresa) AS opportunities
-      FROM tbMaestroEmpresa e
-      OUTER APPLY (
-        SELECT TOP (1) c.IDCliente
-        FROM tbMaestroCliente c
-        WHERE c.IDEmpresa = e.IDEmpresa
-        ORDER BY c.IDCliente
-      ) customer
-      WHERE @search = ''
-        OR e.IDEmpresa LIKE @searchLike
-        OR e.RazonSocial LIKE @searchLike
-        OR e.Poblacion LIKE @searchLike
-        OR customer.IDCliente LIKE @searchLike
-      ORDER BY e.FechaAlta DESC, e.IDEmpresa DESC
+      WITH accounts AS (
+        SELECT
+          e.IDEmpresa AS companyId,
+          e.RazonSocial AS businessName,
+          e.Poblacion AS city,
+          e.FechaAlta AS createdAt,
+          customer.IDCliente AS customerCode,
+          (SELECT COUNT(*) FROM tbEmpresaActividad a WHERE a.IDEmpresa = e.IDEmpresa) AS activities,
+          (SELECT COUNT(*) FROM tbEmpresaOportunidad o WHERE o.IDEmpresa = e.IDEmpresa) AS opportunities
+        FROM tbMaestroEmpresa e
+        OUTER APPLY (
+          SELECT TOP (1) c.IDCliente
+          FROM tbMaestroCliente c
+          WHERE c.IDEmpresa = e.IDEmpresa
+          ORDER BY c.IDCliente
+        ) customer
+        WHERE (@search = '' OR e.IDEmpresa LIKE @searchLike OR e.RazonSocial LIKE @searchLike OR e.Poblacion LIKE @searchLike OR customer.IDCliente LIKE @searchLike)
+      )
+      SELECT *, COUNT(*) OVER() AS totalRows
+      FROM accounts
+      WHERE (@businessNameFilter = '' OR businessName LIKE @businessNameLike OR companyId LIKE @businessNameLike)
+        AND (@customerCodeFilter = '' OR customerCode LIKE @customerCodeLike)
+        AND (@cityFilter = '' OR city LIKE @cityLike)
+        AND (@createdAtFilter = '' OR CONVERT(varchar(30), createdAt, 126) LIKE @createdAtLike)
+        AND (@activityFilter = '' OR CAST(activities AS varchar(20)) LIKE @activityLike OR CAST(opportunities AS varchar(20)) LIKE @activityLike)
+      ORDER BY createdAt DESC, companyId DESC
+      OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
     `, params);
 
-    return res.json({ data: normalizeRows(rows) });
+    return res.json(paginatedRows(rows, params.page, params.pageSize));
   } catch (error) {
     console.error('BI commercial accounts error', { message: error.message });
     return res.status(500).json({ error: 'No se pudieron consultar las cuentas.', detail: error.message });
@@ -467,6 +495,11 @@ biRouter.get('/commercial/accounts', async (req, res) => {
 biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
   try {
     const companyId = String(req.params.companyId || '').trim();
+    const params = {
+      companyId,
+      focusOfferId: String(req.query.focusOfferId || '').trim().slice(0, 80),
+      ...commercialParams(req, ['activityDate', 'createdAt', 'companyId', 'accountDescription', 'operatorDescription', 'productDescription', 'campaignDescription', 'activityTypeDescription', 'activityStatusDescription', 'activityTime', 'description', 'businessName', 'city', 'mentionedOfferNumber']),
+    };
     const [account, activities] = await Promise.all([
       biOne(`
         SELECT TOP (1)
@@ -483,38 +516,50 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
           ORDER BY c.IDCliente
         ) customer
         WHERE e.IDEmpresa = @companyId
-      `, { companyId }),
+      `, params),
       biQuery(`
-        SELECT TOP (200)
-          a.IDActividad AS activityId,
-          a.IDEmpresa AS companyId,
-          a.DescEmpresa AS accountDescription,
-          a.Fecha AS activityDate,
-          a.FechaAlta AS createdAt,
-          a.DescOperario AS operatorDescription,
-          a.DescProducto AS productDescription,
-          a.DescCampaña AS campaignDescription,
-          a.DescTipoActividad AS activityTypeDescription,
-          a.DescSituacionActividad AS activityStatusDescription,
-          a.Hora AS activityTime,
-          a.Texto AS description,
-          a.RazonSocial AS businessName,
-          a.Poblacion AS city,
-          activityOffer.IDOfertaComercial AS mentionedOfferId,
-          activityOffer.NumOferta AS mentionedOfferNumber
-        FROM vCIActividadesAvanzadas a
-        LEFT JOIN tbEmpresaActividad rawActivity ON rawActivity.IDActividad = a.IDActividad
-        LEFT JOIN tbOfertaComercialCabecera activityOffer ON activityOffer.IDOfertaComercial = rawActivity.IDOfertaComercial
-        WHERE a.IDEmpresa = @companyId
-        ORDER BY
-          CASE WHEN rawActivity.IDOfertaComercial IS NULL THEN 1 ELSE 0 END,
-          COALESCE(a.FechaAlta, a.Fecha) DESC,
-          a.IDActividad DESC
-      `, { companyId }),
+        WITH activities AS (
+          SELECT
+            a.IDActividad AS activityId, a.IDEmpresa AS companyId, a.DescEmpresa AS accountDescription,
+            a.Fecha AS activityDate, a.FechaAlta AS createdAt, a.DescOperario AS operatorDescription,
+            a.DescProducto AS productDescription, a.DescCampaña AS campaignDescription,
+            a.DescTipoActividad AS activityTypeDescription, a.DescSituacionActividad AS activityStatusDescription,
+            a.Hora AS activityTime, a.Texto AS description, a.RazonSocial AS businessName, a.Poblacion AS city,
+            activityOffer.IDOfertaComercial AS mentionedOfferId, activityOffer.NumOferta AS mentionedOfferNumber
+          FROM vCIActividadesAvanzadas a
+          LEFT JOIN tbEmpresaActividad rawActivity ON rawActivity.IDActividad = a.IDActividad
+          OUTER APPLY (
+            SELECT TOP (1) offer.IDOfertaComercial, offer.NumOferta
+            FROM tbOfertaComercialCabecera offer
+            WHERE offer.IDOfertaComercial = rawActivity.IDOfertaComercial
+              OR (rawActivity.IDOfertaComercial IS NULL AND offer.IDEmpresa = a.IDEmpresa AND offer.NumOferta IS NOT NULL AND a.Texto LIKE '%' + offer.NumOferta + '%')
+            ORDER BY CASE WHEN offer.IDOfertaComercial = rawActivity.IDOfertaComercial THEN 0 ELSE 1 END, offer.FechaOferta DESC
+          ) activityOffer
+          WHERE a.IDEmpresa = @companyId
+        )
+        SELECT *, COUNT(*) OVER() AS totalRows FROM activities
+        WHERE (@activityDateFilter = '' OR CONVERT(varchar(30), activityDate, 126) LIKE @activityDateLike)
+          AND (@createdAtFilter = '' OR CONVERT(varchar(30), createdAt, 126) LIKE @createdAtLike)
+          AND (@companyIdFilter = '' OR companyId LIKE @companyIdLike)
+          AND (@accountDescriptionFilter = '' OR accountDescription LIKE @accountDescriptionLike)
+          AND (@operatorDescriptionFilter = '' OR operatorDescription LIKE @operatorDescriptionLike)
+          AND (@productDescriptionFilter = '' OR productDescription LIKE @productDescriptionLike)
+          AND (@campaignDescriptionFilter = '' OR campaignDescription LIKE @campaignDescriptionLike)
+          AND (@activityTypeDescriptionFilter = '' OR activityTypeDescription LIKE @activityTypeDescriptionLike)
+          AND (@activityStatusDescriptionFilter = '' OR activityStatusDescription LIKE @activityStatusDescriptionLike)
+          AND (@activityTimeFilter = '' OR CONVERT(varchar(30), activityTime, 126) LIKE @activityTimeLike)
+          AND (@descriptionFilter = '' OR description LIKE @descriptionLike)
+          AND (@businessNameFilter = '' OR businessName LIKE @businessNameLike)
+          AND (@cityFilter = '' OR city LIKE @cityLike)
+          AND (@mentionedOfferNumberFilter = '' OR mentionedOfferNumber LIKE @mentionedOfferNumberLike)
+        ORDER BY CASE WHEN @focusOfferId != '' AND CAST(mentionedOfferId AS varchar(80)) = @focusOfferId THEN 0 WHEN mentionedOfferId IS NOT NULL THEN 1 ELSE 2 END, COALESCE(createdAt, activityDate) DESC, activityId DESC
+        OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
+      `, params),
     ]);
 
     if (!account.companyId) return res.status(404).json({ error: 'Cuenta no encontrada.' });
-    return res.json({ data: { account: normalizeRows([account])[0], activities: normalizeRows(activities) } });
+    const page = paginatedRows(activities, params.page, params.pageSize);
+    return res.json({ data: { account: normalizeRows([account])[0], activities: page.data }, pagination: page.pagination });
   } catch (error) {
     console.error('BI account activities error', { message: error.message });
     return res.status(500).json({ error: 'No se pudieron consultar las actividades.', detail: error.message });
@@ -523,9 +568,9 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
 
 biRouter.get('/commercial/opportunities', async (req, res) => {
   try {
-    const params = searchParams(req);
+    const params = commercialParams(req, ['companyId', 'opportunityDate', 'account', 'product', 'seller', 'opportunityStatus', 'opportunityStatusDescription', 'amount', 'probability', 'advanceAmount', 'lossReason', 'offerNumber']);
     const rows = await biQuery(`
-      SELECT TOP (@limit)
+      WITH opportunities AS (SELECT
         o.IDOportunidad AS opportunityId,
         o.IDEmpresa AS companyId,
         e.RazonSocial AS account,
@@ -561,19 +606,26 @@ biRouter.get('/commercial/opportunities', async (req, res) => {
       LEFT JOIN tbMaestroEmpresa e ON e.IDEmpresa = o.IDEmpresa
       LEFT JOIN tbCRMEstadoVenta state ON state.IDEstadoVenta = o.IDEstadoVenta
       LEFT JOIN tbOfertaComercialCabecera oc ON oc.IDOfertaComercial = o.IDOfertaComercial
-      WHERE @search = ''
-        OR CAST(o.IDOportunidad AS varchar(50)) LIKE @searchLike
-        OR o.IDEmpresa LIKE @searchLike
-        OR e.RazonSocial LIKE @searchLike
-        OR o.NumOferta LIKE @searchLike
-        OR oc.IDCliente LIKE @searchLike
-        OR o.DescProducto LIKE @searchLike
-        OR o.DescOperario LIKE @searchLike
-        OR oc.DescOfertaComercial LIKE @searchLike
-      ORDER BY raw.FechaCreacionAudi DESC, o.IDOportunidad DESC
+      WHERE (@search = '' OR CAST(o.IDOportunidad AS varchar(50)) LIKE @searchLike OR o.IDEmpresa LIKE @searchLike OR e.RazonSocial LIKE @searchLike OR o.NumOferta LIKE @searchLike OR oc.IDCliente LIKE @searchLike OR o.DescProducto LIKE @searchLike OR o.DescOperario LIKE @searchLike OR oc.DescOfertaComercial LIKE @searchLike)
+      )
+      SELECT *, COUNT(*) OVER() AS totalRows FROM opportunities
+      WHERE (@companyIdFilter = '' OR companyId LIKE @companyIdLike)
+        AND (@opportunityDateFilter = '' OR CONVERT(varchar(30), opportunityDate, 126) LIKE @opportunityDateLike)
+        AND (@accountFilter = '' OR account LIKE @accountLike OR offerNumber LIKE @accountLike)
+        AND (@productFilter = '' OR product LIKE @productLike)
+        AND (@sellerFilter = '' OR seller LIKE @sellerLike)
+        AND (@opportunityStatusFilter = '' OR CAST(opportunityStatus AS varchar(50)) LIKE @opportunityStatusLike)
+        AND (@opportunityStatusDescriptionFilter = '' OR opportunityStatusDescription LIKE @opportunityStatusDescriptionLike)
+        AND (@amountFilter = '' OR CAST(amount AS varchar(50)) LIKE @amountLike)
+        AND (@probabilityFilter = '' OR CAST(probability AS varchar(50)) LIKE @probabilityLike)
+        AND (@advanceAmountFilter = '' OR CAST(advanceAmount AS varchar(50)) LIKE @advanceAmountLike)
+        AND (@lossReasonFilter = '' OR lossReason LIKE @lossReasonLike)
+        AND (@offerNumberFilter = '' OR offerNumber LIKE @offerNumberLike)
+      ORDER BY createdAt DESC, opportunityId DESC
+      OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY
     `, params);
 
-    return res.json({ data: normalizeRows(rows) });
+    return res.json(paginatedRows(rows, params.page, params.pageSize));
   } catch (error) {
     console.error('BI commercial opportunities error', { message: error.message });
     return res.status(500).json({ error: 'No se pudieron consultar las oportunidades.', detail: error.message });
