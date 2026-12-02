@@ -21,6 +21,12 @@ function normalizeRows(rows) {
   ));
 }
 
+function searchParams(req) {
+  const search = String(req.query.search || '').trim().slice(0, 120);
+  const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 100);
+  return { search, searchLike: `%${search}%`, limit };
+}
+
 function monthParams(req) {
   const year = Number(req.query.year || req.query.anio || new Date().getFullYear());
   const month = req.query.month || req.query.mes ? Number(req.query.month || req.query.mes) : null;
@@ -412,5 +418,159 @@ biRouter.get('/connection', async (_req, res) => {
       connected: false,
       error: error.message,
     });
+  }
+});
+
+biRouter.get('/commercial/accounts', async (req, res) => {
+  try {
+    const params = searchParams(req);
+    const rows = await biQuery(`
+      SELECT TOP (@limit)
+        e.IDEmpresa AS companyId,
+        e.RazonSocial AS businessName,
+        e.Poblacion AS city,
+        e.FechaAlta AS createdAt,
+        customer.IDCliente AS customerCode,
+        (SELECT COUNT(*) FROM tbEmpresaActividad a WHERE a.IDEmpresa = e.IDEmpresa) AS activities,
+        (SELECT COUNT(*) FROM tbEmpresaOportunidad o WHERE o.IDEmpresa = e.IDEmpresa) AS opportunities
+      FROM tbMaestroEmpresa e
+      OUTER APPLY (
+        SELECT TOP (1) c.IDCliente
+        FROM tbMaestroCliente c
+        WHERE c.IDEmpresa = e.IDEmpresa
+        ORDER BY c.IDCliente
+      ) customer
+      WHERE @search = ''
+        OR e.IDEmpresa LIKE @searchLike
+        OR e.RazonSocial LIKE @searchLike
+        OR e.Poblacion LIKE @searchLike
+        OR customer.IDCliente LIKE @searchLike
+      ORDER BY e.FechaAlta DESC, e.IDEmpresa DESC
+    `, params);
+
+    return res.json({ data: normalizeRows(rows) });
+  } catch (error) {
+    console.error('BI commercial accounts error', { message: error.message });
+    return res.status(500).json({ error: 'No se pudieron consultar las cuentas.', detail: error.message });
+  }
+});
+
+biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
+  try {
+    const companyId = String(req.params.companyId || '').trim();
+    const [account, activities] = await Promise.all([
+      biOne(`
+        SELECT TOP (1)
+          e.IDEmpresa AS companyId,
+          e.RazonSocial AS businessName,
+          e.Poblacion AS city,
+          e.FechaAlta AS createdAt,
+          customer.IDCliente AS customerCode
+        FROM tbMaestroEmpresa e
+        OUTER APPLY (
+          SELECT TOP (1) c.IDCliente
+          FROM tbMaestroCliente c
+          WHERE c.IDEmpresa = e.IDEmpresa
+          ORDER BY c.IDCliente
+        ) customer
+        WHERE e.IDEmpresa = @companyId
+      `, { companyId }),
+      biQuery(`
+        SELECT TOP (200)
+          a.IDActividad AS activityId,
+          a.IDEmpresa AS companyId,
+          a.DescEmpresa AS accountDescription,
+          a.Fecha AS activityDate,
+          a.FechaAlta AS createdAt,
+          a.DescOperario AS operatorDescription,
+          a.DescProducto AS productDescription,
+          a.DescCampaña AS campaignDescription,
+          a.DescTipoActividad AS activityTypeDescription,
+          a.DescSituacionActividad AS activityStatusDescription,
+          a.Hora AS activityTime,
+          a.Texto AS description,
+          a.RazonSocial AS businessName,
+          a.Poblacion AS city,
+          mentioned.IDOfertaComercial AS mentionedOfferId,
+          mentioned.NumOferta AS mentionedOfferNumber
+        FROM vCIActividadesAvanzadas a
+        OUTER APPLY (
+          SELECT TOP (1) oc.IDOfertaComercial, oc.NumOferta
+          FROM tbOfertaComercialCabecera oc
+          WHERE oc.IDEmpresa = a.IDEmpresa
+            AND NULLIF(LTRIM(RTRIM(CAST(a.Texto AS nvarchar(max)))), '') IS NOT NULL
+            AND NULLIF(LTRIM(RTRIM(CAST(oc.NumOferta AS nvarchar(100)))), '') IS NOT NULL
+            AND CHARINDEX(CAST(oc.NumOferta AS nvarchar(100)), CAST(a.Texto AS nvarchar(max))) > 0
+          ORDER BY oc.FechaOferta DESC, oc.IDOfertaComercial DESC
+        ) mentioned
+        WHERE a.IDEmpresa = @companyId
+        ORDER BY COALESCE(a.FechaAlta, a.Fecha) DESC, a.IDActividad DESC
+      `, { companyId }),
+    ]);
+
+    if (!account.companyId) return res.status(404).json({ error: 'Cuenta no encontrada.' });
+    return res.json({ data: { account: normalizeRows([account])[0], activities: normalizeRows(activities) } });
+  } catch (error) {
+    console.error('BI account activities error', { message: error.message });
+    return res.status(500).json({ error: 'No se pudieron consultar las actividades.', detail: error.message });
+  }
+});
+
+biRouter.get('/commercial/opportunities', async (req, res) => {
+  try {
+    const params = searchParams(req);
+    const rows = await biQuery(`
+      SELECT TOP (@limit)
+        o.IDOportunidad AS opportunityId,
+        o.IDEmpresa AS companyId,
+        e.RazonSocial AS account,
+        e.RazonSocial AS businessName,
+        e.Poblacion AS city,
+        o.FechaEstadoVenta AS opportunityDate,
+        o.DescProducto AS product,
+        o.DescOperario AS seller,
+        o.IDEstadoVenta AS opportunityStatus,
+        o.DescEstadoVenta AS opportunityStatusDescription,
+        o.Importe AS amount,
+        state.GradoAvance AS probability,
+        ISNULL(o.Importe, 0) * ISNULL(state.GradoAvance, 0) / 100 AS advanceAmount,
+        o.DescMotivoPerdida AS lossReason,
+        o.IDOfertaComercial AS offerId,
+        o.NumOferta AS offerNumber,
+        o.RevOferta AS offerRevision,
+        oc.FechaOferta AS offerDate,
+        oc.IDCliente AS customerCode,
+        oc.DescOfertaComercial AS offerDescription,
+        oc.IDEstadoOferta AS offerStatus,
+        oc.FechaEstado AS offerStatusDate,
+        oc.FechaValidez AS validUntil,
+        oc.Texto AS offerObservations,
+        oc.ObservacionesInternas AS internalObservations,
+        o.FechaEstadoVenta AS statusDate,
+        raw.FechaCreacionAudi AS createdAt,
+        o.DescMotivo AS reason,
+        raw.Texto AS opportunityText,
+        (SELECT COUNT(*) FROM tbEmpresaActividad a WHERE a.IDEmpresa = o.IDEmpresa) AS accountActivities
+      FROM vMntoEmpresaOportunidades o
+      INNER JOIN tbEmpresaOportunidad raw ON raw.IDOportunidad = o.IDOportunidad
+      LEFT JOIN tbMaestroEmpresa e ON e.IDEmpresa = o.IDEmpresa
+      LEFT JOIN tbCRMEstadoVenta state ON state.IDEstadoVenta = o.IDEstadoVenta
+      LEFT JOIN tbOfertaComercialCabecera oc ON oc.IDOfertaComercial = o.IDOfertaComercial
+      WHERE @search = ''
+        OR CAST(o.IDOportunidad AS varchar(50)) LIKE @searchLike
+        OR o.IDEmpresa LIKE @searchLike
+        OR e.RazonSocial LIKE @searchLike
+        OR o.NumOferta LIKE @searchLike
+        OR oc.IDCliente LIKE @searchLike
+        OR o.DescProducto LIKE @searchLike
+        OR o.DescOperario LIKE @searchLike
+        OR oc.DescOfertaComercial LIKE @searchLike
+      ORDER BY raw.FechaCreacionAudi DESC, o.IDOportunidad DESC
+    `, params);
+
+    return res.json({ data: normalizeRows(rows) });
+  } catch (error) {
+    console.error('BI commercial opportunities error', { message: error.message });
+    return res.status(500).json({ error: 'No se pudieron consultar las oportunidades.', detail: error.message });
   }
 });
