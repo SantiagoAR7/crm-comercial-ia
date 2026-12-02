@@ -9,6 +9,7 @@ import {
   BarChart3,
   CalendarDays,
   CircleDollarSign,
+  Construction,
   DatabaseZap,
   House,
   LogOut,
@@ -351,17 +352,17 @@ export default function BiPage() {
             </button>
           </section>
 
-          {commercialEnabled && <section>
+          <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Comercial</p>
             <div className="space-y-1">
               <button type="button" onClick={() => selectView('accounts')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'accounts' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
-                <Users size={18} /> Cuentas y actividades
+                <Users size={18} /> <span className="flex-1">Cuentas y actividades</span>{!commercialEnabled && <span className="rounded-full bg-amber-300/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">En desarrollo</span>}
               </button>
               <button type="button" onClick={() => selectView('opportunities')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'opportunities' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
-                <TrendingUp size={18} /> Oportunidades
+                <TrendingUp size={18} /> <span className="flex-1">Oportunidades</span>{!commercialEnabled && <span className="rounded-full bg-amber-300/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">En desarrollo</span>}
               </button>
             </div>
-          </section>}
+          </section>
         </nav>
 
         <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -540,6 +541,18 @@ export default function BiPage() {
             </div>
             <OpportunitiesView />
           </>
+        )}
+
+        {!commercialEnabled && (view === 'accounts' || view === 'opportunities') && (
+          <section className="grid min-h-[65vh] place-items-center">
+            <div className="max-w-xl rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+              <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-amber-50 text-amber-700"><Construction size={30} /></div>
+              <p className="mt-5 text-sm font-bold uppercase tracking-[0.18em] text-amber-700">No disponible</p>
+              <h1 className="mt-2 text-3xl font-bold text-slate-950">Módulo Comercial en desarrollo</h1>
+              <p className="mt-3 text-sm leading-6 text-slate-600">Esta sección todavía no está habilitada para usuarios. La información comercial permanece protegida mientras finalizamos su validación.</p>
+              <button type="button" onClick={() => selectView('overview')} className="mt-6 rounded-xl bg-[#082b5b] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#0b3975]">Volver al resumen ejecutivo</button>
+            </div>
+          </section>
         )}
       </div>
     </main>
