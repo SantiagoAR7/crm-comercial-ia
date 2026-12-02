@@ -20,5 +20,5 @@ export async function loginTechnicalModule(form: FormData) {
     httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
     path: '/servicio-tecnico', maxAge: duration,
   });
-  redirect(account.role === 'admin' ? '/servicio-tecnico?vista=tecnicos' : '/servicio-tecnico?vista=ordenes');
+  redirect(account.role === 'admin' ? '/servicio-tecnico?vista=panel' : '/servicio-tecnico?vista=ordenes');
 }

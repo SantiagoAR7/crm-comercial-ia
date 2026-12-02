@@ -10,12 +10,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [email, setEmail] = useState('');
-  const standalone = ['/gestion-estados', '/recuperar-acceso', '/servicio-tecnico'].some(path =>
+  const isAutoOt = pathname === '/ot-auto' || pathname.startsWith('/ot-auto/');
+
+  const standalone = ['/gestion-estados', '/servicio-tecnico', '/confirmar-proyecto'].some(path =>
     pathname === path || pathname.startsWith(path + '/')
   );
 
   useEffect(() => {
-    if (standalone || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) return;
+    if (standalone) return;
+    if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) return;
     fetch('/api/auth/session', { credentials: 'same-origin' })
       .then((response) => response.ok ? response.json() : null)
       .then((body) => setEmail(body?.data?.email || ''))
@@ -24,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (standalone) return <>{children}</>;
 
-  if (pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/bi-login' || pathname.startsWith('/bi') || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) {
+  if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/bi-login' || pathname.startsWith('/bi') || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) {
     return <main className="min-h-screen">{children}</main>;
   }
 
@@ -34,7 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur lg:hidden">
         <div className="flex items-center gap-2.5">
           <Image src="/icon.png" alt="Davofrío" width={36} height={36} />
-          <div><p className="text-sm font-extrabold text-[#082b5b]">DAVOFRÍO</p><p className="text-[11px] text-slate-500">CRM comercial</p></div>
+          <div><p className="text-sm font-extrabold text-[#082b5b]">DAVOFRÍO</p><p className="text-[11px] text-slate-500">Campañas de mantenimiento</p></div>
         </div>
         <button onClick={() => setMenuOpen(true)} aria-label="Abrir menú" className="rounded-lg border border-slate-200 p-2 text-slate-700"><Menu size={21} /></button>
       </header>

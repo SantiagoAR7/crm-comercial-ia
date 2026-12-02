@@ -1,4 +1,5 @@
 'use client';
+import RecoveryLinks from '../../../components/recovery-links';
 
 import { FormEvent, useState } from 'react';
 import Image from 'next/image';
@@ -94,7 +95,8 @@ export default function SocialLoginPage() {
 
           {message && <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</div>}
 
-          <button disabled={loading} className="mt-6 w-full rounded-lg bg-slate-950 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
+          <RecoveryLinks profile="social"/>
+        <button disabled={loading} className="mt-6 w-full rounded-lg bg-slate-950 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? 'Comprobando...' : 'Entrar'}
           </button>
           <p className="mt-5 flex items-center justify-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} />Acceso aislado y protegido</p>

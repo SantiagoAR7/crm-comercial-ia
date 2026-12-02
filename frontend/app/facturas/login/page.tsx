@@ -1,5 +1,7 @@
 'use client';
 
+import RecoveryLinks from '../../../components/recovery-links';
+
 import { FormEvent, useState } from 'react';
 import Image from 'next/image';
 import { LockKeyhole, Receipt, ShieldCheck } from 'lucide-react';
@@ -41,7 +43,7 @@ export default function TicketsLoginPage() {
           </div>
           <div>
             <p className="text-lg font-extrabold tracking-wide">DAVOFRÍO</p>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">Facturas y tickets</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">Gestión documental</p>
           </div>
         </div>
 
@@ -50,9 +52,9 @@ export default function TicketsLoginPage() {
             <Receipt size={14} />
             Acceso separado
           </div>
-          <h1 className="mt-5 text-4xl font-bold tracking-normal sm:text-5xl">Control de facturas y tickets</h1>
+          <h1 className="mt-5 text-4xl font-bold tracking-normal sm:text-5xl">Gestión de documentos</h1>
           <p className="mt-5 max-w-xl text-base leading-7 text-slate-300">
-            Revisa los documentos enviados por los técnicos, comprueba sus datos y registra su aprobación o rechazo.
+            Gestiona los tickets de los técnicos y las facturas y albaranes de proveedores desde un mismo lugar.
           </p>
         </div>
 
@@ -63,10 +65,10 @@ export default function TicketsLoginPage() {
         <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-2xl shadow-slate-950/10">
           <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold uppercase tracking-[0.15em] text-slate-700">
             <LockKeyhole size={13} />
-            Credencial de facturas
+            Acceso a Gestión documental
           </div>
-          <h2 className="mt-4 text-3xl font-bold">Entrar a Facturas y tickets</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-500">Usa el usuario específico de facturas. </p>
+          <h2 className="mt-4 text-3xl font-bold">Entrar a Gestión documental</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-500">Usa tu usuario habitual de este módulo. </p>
 
           <label className="mt-7 block text-sm font-semibold text-slate-700">
             Usuario
@@ -94,6 +96,7 @@ export default function TicketsLoginPage() {
 
           {message && <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</div>}
 
+          <RecoveryLinks profile="tickets" />
           <button disabled={loading} className="mt-6 w-full rounded-lg bg-slate-950 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? 'Comprobando...' : 'Entrar'}
           </button>

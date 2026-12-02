@@ -20,6 +20,12 @@ export function ServiceBillingDraft({ notice, result }: { notice: ServiceNotice;
         <dt>{chargeLabels[charge]} · {payerLabels[payer]}</dt>
         <dd>{payer === 'customer' ? amount == null ? 'Importe pendiente' : money.format(amount / 100) : '—'}</dd>
       </div>)}
+      {draft.approvedExtras.length > 0 && <>
+        <dt>Importe original</dt><dd>{draft.originalTotal == null ? 'Pendiente' : money.format(draft.originalTotal / 100)}</dd>
+        {draft.approvedExtras.map(extra => <div className="contents" key={extra.id}>
+          <dt className="break-words">Extra aprobado · {extra.description}</dt><dd>{money.format((extra.amount ?? 0) / 100)}</dd>
+        </div>)}
+      </>}
       <dt className="font-bold">Total confirmado del cliente</dt>
       <dd className="font-bold">{draft.total == null ? 'Pendiente de revisión' : money.format(draft.total / 100)}</dd>
     </dl>

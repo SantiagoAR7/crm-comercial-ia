@@ -4,7 +4,7 @@ Plataforma modular para centralizar el CRM comercial, la prospección, el contro
 
 ## Funcionalidades
 
-- Portal de módulos en `/`.
+- Portal corporativo autenticado en `/`, con módulos visibles según el perfil.
 - CRM operativo y dashboard en `/crm`.
 - Gestión y filtrado de instalaciones.
 - Creación de campañas con revisión humana obligatoria.
@@ -15,20 +15,25 @@ Plataforma modular para centralizar el CRM comercial, la prospección, el contro
 - IA Comercial para segmentación y recomendaciones explicables.
 - Prospección IA con verticales, listas, enriquecimiento, generación de ideas para LinkedIn y seguimiento por correo.
 - Panel de Redes con sincronización de evidencias de ejecución de n8n, filtros por cuenta/plataforma/formato y enlaces a publicaciones verificadas.
-- Revisión de tickets y facturas recibidos desde Telegram, con acceso independiente y estados de aprobación o rechazo.
+- Gestión documental de tickets, facturas y albaranes, con aprobación, rechazo, pago, liquidación y evidencias.
+- Historial de OT creadas automáticamente, avisos recibidos y estado de las confirmaciones por correo.
+- Gestión de estados y servicio técnico con agenda, partes, garantías, vehículos y consulta del Bridge de Expertis.
 - Panel BI con métricas financieras, comerciales, operativas y de inventario.
-- Autenticación separada para CRM, BI, Prospección, Redes y Facturas.
+- Autenticación separada para CRM, BI, Prospección, Redes, Gestión documental, OT automáticas y Gestión de estados.
 
 ## Módulos y rutas
 
 | Módulo | Ruta | Acceso |
 | --- | --- | --- |
-| Portal | `/` | Público; solo presenta los módulos disponibles |
+| Portal | `/` | Sesión corporativa; presenta únicamente los módulos autorizados |
 | CRM | `/crm` | Sesión CRM mediante `/login` |
 | Prospección IA | `/prospeccion` | Sesión independiente mediante `/prospeccion-login` |
 | Redes sociales | `/redes` | Sesión independiente mediante `/redes/login` |
 | Business Intelligence | `/bi` | Sesión independiente mediante `/bi-login` |
-| Facturas y tickets | `/facturas` | Sesión independiente mediante `/facturas/login` |
+| Gestión documental | `/facturas` | Sesión independiente mediante `/facturas/login` |
+| OT automáticas | `/ot-auto` | Sesión independiente mediante `/ot-auto/login` |
+| Servicio técnico | `/servicio-tecnico` | Sesión propia para administración y técnicos |
+| Gestión de estados | `/gestion-estados` | Sesión independiente mediante `/gestion-estados/login` |
 
 Las rutas internas del CRM incluyen instalaciones, contactos, campañas, oportunidades, IA Comercial y configuración.
 
@@ -112,9 +117,13 @@ El módulo `/redes` consulta las ejecuciones guardadas de los cuatro flujos de n
 
 La sincronización es observacional: lee evidencias conservadas por n8n y no ejecuta nodos de generación ni publicación. El panel solo muestra como publicadas las respuestas que contienen identificador y URL verificables de Facebook, Instagram, TikTok o YouTube. Las imágenes y vídeos se referencian mediante URL segura; los binarios no se almacenan en el repositorio.
 
-## Facturas y tickets
+## Gestión documental
 
-El módulo `/facturas` recibe los registros procesados por las automatizaciones de Telegram y permite que usuarios autorizados revisen cada ticket, consulten su evidencia y lo aprueben o rechacen. Sus credenciales, sesión y proyecto de Supabase son independientes de los del CRM para evitar cruces de datos.
+El módulo `/facturas` recibe los registros procesados por las automatizaciones de Telegram y los documentos de compra. Permite revisar evidencias, aprobar o rechazar, marcar pagos y liquidaciones y conservar el historial operativo. Sus credenciales, sesión y proyecto de Supabase son independientes de los del CRM para evitar cruces de datos.
+
+## OT creadas automáticamente
+
+El módulo `/ot-auto` conserva los avisos recibidos, las OT verificadas y el estado de la notificación al cliente. El backend sincroniza evidencias desde n8n, valida el webhook firmado y guarda el historial en el volumen persistente de producción.
 
 ## Autenticación
 
@@ -125,6 +134,7 @@ Cada área protegida utiliza una cookie y un perfil de acceso independiente:
 - Prospección: `prospecting_session`.
 - Redes: `social_session`.
 - Facturas: `tickets_session`.
+- OT automáticas: `auto_ot_session`.
 
 Redes y Facturas disponen, además, de secretos de firma propios mediante `SOCIAL_SESSION_SECRET` y `TICKETS_SESSION_SECRET`.
 

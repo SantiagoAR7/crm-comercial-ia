@@ -1,4 +1,5 @@
 'use client';
+import RecoveryLinks from '../../components/recovery-links';
 
 import { FormEvent, useState } from 'react';
 import Image from 'next/image';
@@ -50,7 +51,7 @@ export default function ProspectingLoginPage() {
             <Search size={14} />
             Acceso separado
           </div>
-          <h1 className="mt-5 text-4xl font-bold tracking-normal sm:text-5xl">Prospección B2B aislada del CRM principal</h1>
+          <h1 className="mt-5 text-4xl font-bold tracking-normal sm:text-5xl">Prospección B2B aislada del módulo de Campañas de mantenimiento</h1>
           <p className="mt-5 max-w-xl text-base leading-7 text-slate-300">
             Listas externas, búsqueda, enriquecimiento y seguimiento comercial en una interfaz propia para evitar confusión con el CRM operativo.
           </p>
@@ -66,7 +67,7 @@ export default function ProspectingLoginPage() {
             Credencial de prospección
           </div>
           <h2 className="mt-4 text-3xl font-bold">Entrar a Prospección</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-500">Usa el usuario específico de prospección. Esta sesión no abre el CRM principal.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-500">Usa el usuario específico de prospección. Esta sesión no abre el módulo de Campañas de mantenimiento.</p>
 
           <label className="mt-7 block text-sm font-semibold text-slate-700">
             Usuario
@@ -94,7 +95,8 @@ export default function ProspectingLoginPage() {
 
           {message && <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</div>}
 
-          <button disabled={loading} className="mt-6 w-full rounded-lg bg-slate-950 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
+          <RecoveryLinks profile="prospecting"/>
+        <button disabled={loading} className="mt-6 w-full rounded-lg bg-slate-950 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? 'Comprobando...' : 'Entrar'}
           </button>
           <p className="mt-5 flex items-center justify-center gap-2 text-xs text-slate-400"><ShieldCheck size={14} />Acceso aislado y protegido</p>

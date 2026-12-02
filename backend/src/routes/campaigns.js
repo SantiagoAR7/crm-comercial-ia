@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { supabase } from '../services/supabase.js';
 import { readSettings } from '../services/settings-store.js';
-import { isCampaignClientExcluded } from '../services/campaign-exclusions.js';
+import {
+  campaignWarrantyState,
+  isCampaignClientExcluded,
+  isExactOutOfWarrantyCategory,
+} from '../services/campaign-exclusions.js';
+import { sanitizeCampaignEmail } from '../services/campaign-email.js';
+import { normalizeCampaignOutcome } from '../services/campaign-outcome.js';
 import { requireN8nWebhookAuth } from '../services/webhook-auth.js';
 
 export const campaignsRouter = Router();
@@ -17,6 +23,7 @@ const allowedOutcomes = new Set([
   'NO_INTERESADO',
   'NO_LLAMAR',
   'VOLVER_A_LLAMAR',
+  'SIN_CONFIRMAR',
   'SIN_RESPUESTA',
   'BUZON_DE_VOZ',
   'FALLIDA',
@@ -76,6 +83,102 @@ function dedupeByNormalizedPhone(rows = []) {
   });
 }
 
+function normalizeCampaignPhone(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+async function loadNoInterestCooldown(campaignId) {
+  const { data: currentCampaign, error: currentError } = await supabase
+    .from('campaigns')
+    .select('id, type, created_at')
+    .eq('id', campaignId)
+    .single();
+
+  if (currentError) return { phones: new Set(), previousCampaign: null, error: currentError };
+
+  return loadNoInterestCooldownForType(
+    currentCampaign.type,
+    currentCampaign.created_at,
+    currentCampaign.id,
+  );
+}
+
+async function loadNoInterestCooldownForType(type, beforeCreatedAt, excludeCampaignId = null) {
+  let previousQuery = supabase
+    .from('campaigns')
+    .select('id, name, type, created_at')
+    .eq('type', type)
+    .lt('created_at', beforeCreatedAt)
+    .in('status', ['ENVIADA_N8N', 'LLAMANDO', 'FINALIZADA'])
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (excludeCampaignId) previousQuery = previousQuery.neq('id', excludeCampaignId);
+  const { data: previousCampaign, error: previousError } = await previousQuery.maybeSingle();
+
+  if (previousError) return { phones: new Set(), previousCampaign: null, error: previousError };
+  if (!previousCampaign) return { phones: new Set(), previousCampaign: null, error: null };
+
+  const { data: results, error: resultsError } = await supabase
+    .from('campaign_call_results')
+    .select('campaign_contact_id')
+    .eq('campaign_id', previousCampaign.id)
+    .eq('outcome', 'NO_INTERESADO')
+    .limit(5000);
+
+  if (resultsError) return { phones: new Set(), previousCampaign, error: resultsError };
+
+  const contactIds = [...new Set((results || []).map((row) => row.campaign_contact_id).filter(Boolean))];
+  if (!contactIds.length) return { phones: new Set(), previousCampaign, error: null };
+
+  const phones = new Set();
+  const chunkSize = 500;
+
+  for (let index = 0; index < contactIds.length; index += chunkSize) {
+    const { data: contacts, error: contactsError } = await supabase
+      .from('campaign_contacts')
+      .select('normalized_phone')
+      .in('id', contactIds.slice(index, index + chunkSize));
+
+    if (contactsError) return { phones: new Set(), previousCampaign, error: contactsError };
+    for (const contact of contacts || []) {
+      const phone = normalizeCampaignPhone(contact.normalized_phone);
+      if (phone) phones.add(phone);
+    }
+  }
+
+  return { phones, previousCampaign, error: null };
+}
+
+function applyNoInterestCooldown(rows = [], phones = new Set()) {
+  if (!phones.size) return { eligible: rows, excluded: [] };
+
+  const eligible = [];
+  const excluded = [];
+  for (const row of rows) {
+    const phone = normalizeCampaignPhone(row.normalized_phone);
+    if (phone && phones.has(phone)) excluded.push(row);
+    else eligible.push(row);
+  }
+  return { eligible, excluded };
+}
+
+function prepareCampaignContact(row = {}) {
+  const warranty = campaignWarrantyState(row);
+  return {
+    ...row,
+    normalized_email: sanitizeCampaignEmail(row.normalized_email, row) || null,
+    warranty_status: warranty.status,
+    warranty_category: warranty.category,
+  };
+}
+
+function matchesCommunicationFilter(row, communication) {
+  if (communication === 'email') return Boolean(row.normalized_email);
+  if (communication === 'both') return Boolean(row.normalized_phone && row.normalized_email);
+  return true;
+}
+
 
 async function fetchAllCandidateRows({
   filters = {},
@@ -112,7 +215,12 @@ async function fetchAllCandidateRows({
     }
 
     const page = data || [];
-    rows.push(...page.filter((row) => !isCampaignClientExcluded(row)));
+    const prepared = page
+      .filter(isExactOutOfWarrantyCategory)
+      .filter((row) => !isCampaignClientExcluded(row))
+      .map(prepareCampaignContact)
+      .filter((row) => matchesCommunicationFilter(row, filters.communication));
+    rows.push(...prepared);
 
     if (page.length < pageSize) {
       break;
@@ -145,6 +253,7 @@ async function fetchAllCampaignContactsForRun(campaignId, pageSize = 1000) {
         province,
         brand,
         model,
+        source_snapshot,
         review_status,
         excluded
       `)
@@ -159,7 +268,10 @@ async function fetchAllCampaignContactsForRun(campaignId, pageSize = 1000) {
     }
 
     const page = data || [];
-    rows.push(...page.filter((row) => !isCampaignClientExcluded(row)));
+    rows.push(...page
+      .filter(isExactOutOfWarrantyCategory)
+      .filter((row) => !isCampaignClientExcluded(row))
+      .map(prepareCampaignContact));
 
     if (page.length < pageSize) {
       break;
@@ -440,6 +552,11 @@ campaignsRouter.post('/', async (req, res) => {
 });
 
 campaignsRouter.post('/from-warranty-selection', async (req, res) => {
+  return res.status(410).json({
+    error: 'Las campañas solo admiten instalaciones con categoría 01 — Fuera de garantía.',
+  });
+
+  /* istanbul ignore next -- ruta histórica deshabilitada por política comercial */
   const { installationIds, name, type, startDate, endDate } = req.body ?? {};
   const selectedIds = [...new Set(Array.isArray(installationIds) ? installationIds.filter(Boolean) : [])];
 
@@ -452,16 +569,32 @@ campaignsRouter.post('/from-warranty-selection', async (req, res) => {
 
   const { data: contacts, error: contactsError } = await supabase
     .from('installations')
-    .select('id,id_activo,id_cliente,customer_name,contact_name,normalized_phone,normalized_email,population,province,brand,model,source_snapshot')
+    .select('id,id_activo,id_cliente,customer_name,contact_name,normalized_phone,normalized_email,population,province,brand,model,warranty_until,source_snapshot')
     .in('id', selectedIds)
     .contains('source_snapshot', { warranty_status: 'EN_GARANTIA' })
     .eq('active', true)
     .eq('excluded_from_campaigns', false);
 
   if (contactsError) return res.status(500).json({ error: 'No se pudo validar la selección.', detail: contactsError.message });
-  const eligibleContacts = (contacts || []).filter((contact) => !isCampaignClientExcluded(contact));
+  const selectedContacts = (contacts || [])
+    .filter((contact) => !isCampaignClientExcluded(contact))
+    .map(prepareCampaignContact);
+  const cooldown = await loadNoInterestCooldownForType(type, new Date().toISOString());
+  if (cooldown.error) {
+    return res.status(500).json({
+      error: 'No se pudo validar el descanso de clientes no interesados.',
+      detail: cooldown.error.message,
+    });
+  }
+  const cooldownResult = applyNoInterestCooldown(selectedContacts, cooldown.phones);
+  const eligibleContacts = cooldownResult.eligible;
   if (!eligibleContacts.length || eligibleContacts.length !== selectedIds.length) {
-    return res.status(400).json({ error: 'La selección contiene usuarios no válidos, excluidos o que no están en garantía.' });
+    return res.status(400).json({
+      error: cooldownResult.excluded.length
+        ? 'La selección contiene clientes en descanso por haber indicado que no estaban interesados en la campaña anterior del mismo tipo.'
+        : 'La selección contiene usuarios no válidos, excluidos o que no están en garantía.',
+      cooldownExcluded: cooldownResult.excluded.length,
+    });
   }
 
   const { data: campaign, error: campaignError } = await supabase
@@ -486,7 +619,9 @@ campaignsRouter.post('/from-warranty-selection', async (req, res) => {
     normalized_email: contact.normalized_email, population: contact.population,
     province: contact.province, brand: contact.brand, model: contact.model,
     selected: true, excluded: false, status: 'SELECCIONADO', review_status: 'PENDIENTE',
-    approved_at: null, source_snapshot: contact.source_snapshot, updated_at: now,
+    approved_at: null,
+    source_snapshot: { ...(contact.source_snapshot || {}), warranty_until: contact.warranty_until || null },
+    updated_at: now,
   }));
 
   const { error: insertError } = await supabase.from('campaign_contacts').insert(rows);
@@ -551,8 +686,17 @@ campaignsRouter.post('/:id/send-to-n8n', async (req, res) => {
     });
   }
 
+  const cooldown = await loadNoInterestCooldown(req.params.id);
+  if (cooldown.error) {
+    return res.status(500).json({
+      error: 'No se pudo validar el descanso de clientes no interesados.',
+      detail: cooldown.error.message,
+    });
+  }
+
+  const cooledContacts = applyNoInterestCooldown(contacts || [], cooldown.phones);
   const callableContacts = dedupeByNormalizedPhone(
-    (contacts || []).filter((contact) => Boolean(contact.normalized_phone)),
+    cooledContacts.eligible.filter((contact) => Boolean(contact.normalized_phone)),
   );
 
   if (!callableContacts.length) {
@@ -910,21 +1054,8 @@ campaignsRouter.post(['/webhooks/retell-result', '/webhooks/vapi-result'], requi
   const queueId = body.queueId || body.queue_id;
   const retellCallId = body.retellCallId || body.retell_call_id || body.callId ||
     body.vapiCallId || body.vapi_call_id || body.call?.call_id || body.call?.id;
-  const rawOutcome = String(body.outcome || body.result || 'FALLIDA')
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, '_');
-  const aliases = {
-    INTERESTED: 'INTERESADO',
-    NOT_INTERESTED: 'NO_INTERESADO',
-    DO_NOT_CALL: 'NO_LLAMAR',
-    DNC: 'NO_LLAMAR',
-    CALLBACK: 'VOLVER_A_LLAMAR',
-    NO_ANSWER: 'SIN_RESPUESTA',
-    VOICEMAIL: 'BUZON_DE_VOZ',
-    FAILED: 'FALLIDA',
-  };
-  const outcome = aliases[rawOutcome] || rawOutcome;
+  const structuredData = body.structuredData || body.structured_data || {};
+  const outcome = normalizeCampaignOutcome(body.outcome || body.result, structuredData);
 
   if ((!queueId && !retellCallId) || !allowedOutcomes.has(outcome)) {
     return res.status(400).json({
@@ -954,7 +1085,6 @@ campaignsRouter.post(['/webhooks/retell-result', '/webhooks/vapi-result'], requi
   const retryAt = shouldRetry
     ? new Date(Date.now() + (failed ? failedRetryDelayMs : unansweredRetryDelayMs)).toISOString()
     : null;
-  const structuredData = body.structuredData || body.structured_data || {};
   const resultRow = {
     queue_id: queue.id,
     run_id: queue.run_id,
@@ -1151,7 +1281,8 @@ campaignsRouter.post('/:id/candidates/preview', async (req, res) => {
       brand,
       model,
       equipment_type,
-      renewal_score
+      renewal_score,
+      source_snapshot
     `,
     orderByRenewalScore: true,
   });
@@ -1163,7 +1294,16 @@ campaignsRouter.post('/:id/candidates/preview', async (req, res) => {
     });
   }
 
-  const rows = allRows || [];
+  const cooldown = await loadNoInterestCooldown(req.params.id);
+  if (cooldown.error) {
+    return res.status(500).json({
+      error: 'No se pudo validar el descanso de clientes no interesados.',
+      detail: cooldown.error.message,
+    });
+  }
+
+  const cooldownResult = applyNoInterestCooldown(allRows || [], cooldown.phones);
+  const rows = cooldownResult.eligible;
   const previewRows = rows.slice(0, 200);
 
   const { error: updateError } = await supabase
@@ -1189,6 +1329,8 @@ campaignsRouter.post('/:id/candidates/preview', async (req, res) => {
       previewed: previewRows.length,
       withPhone: rows.filter((row) => Boolean(row.normalized_phone)).length,
       withEmail: rows.filter((row) => Boolean(row.normalized_email)).length,
+      cooldownExcluded: cooldownResult.excluded.length,
+      cooldownSourceCampaign: cooldown.previousCampaign?.name || null,
     },
   });
 });
@@ -1211,6 +1353,7 @@ campaignsRouter.post('/:id/candidates/generate', async (req, res) => {
         province,
         brand,
         model,
+        warranty_until,
         source_snapshot
       `,
     });
@@ -1222,7 +1365,18 @@ campaignsRouter.post('/:id/candidates/generate', async (req, res) => {
     });
   }
 
-  if (!contacts?.length) {
+  const cooldown = await loadNoInterestCooldown(req.params.id);
+  if (cooldown.error) {
+    return res.status(500).json({
+      error: 'No se pudo validar el descanso de clientes no interesados.',
+      detail: cooldown.error.message,
+    });
+  }
+
+  const cooldownResult = applyNoInterestCooldown(contacts || [], cooldown.phones);
+  const eligibleContacts = cooldownResult.eligible;
+
+  if (!eligibleContacts.length) {
     return res.status(400).json({
       error: 'Los filtros no devuelven ningún candidato.',
     });
@@ -1230,7 +1384,7 @@ campaignsRouter.post('/:id/candidates/generate', async (req, res) => {
 
   const now = new Date().toISOString();
 
-  const rows = contacts.map((contact) => ({
+  const rows = eligibleContacts.map((contact) => ({
     campaign_id: req.params.id,
     contact_id: contact.id,
     id_activo: contact.id_activo,
@@ -1248,7 +1402,7 @@ campaignsRouter.post('/:id/candidates/generate', async (req, res) => {
     status: 'SELECCIONADO',
     review_status: 'PENDIENTE',
     approved_at: null,
-    source_snapshot: contact.source_snapshot,
+    source_snapshot: { ...(contact.source_snapshot || {}), warranty_until: contact.warranty_until || null },
     updated_at: now,
   }));
 
@@ -1298,6 +1452,8 @@ campaignsRouter.post('/:id/candidates/generate', async (req, res) => {
   return res.status(201).json({
     inserted,
     totalMatched: rows.length,
+    cooldownExcluded: cooldownResult.excluded.length,
+    cooldownSourceCampaign: cooldown.previousCampaign?.name || null,
   });
 });
 

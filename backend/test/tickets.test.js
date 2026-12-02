@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { ticketsRouter, ticketIntegrationRouter } from '../src/routes/tickets.js';
+import { normalizeTicketOcr } from '../src/services/ticket-ocr.js';
 import { validateReview, decodeImage } from '../src/services/ticket-validation.js';
 const valid = {technician:'TECNICO 04',category:'Aparcamientos',payment_method:'Pago con tarjeta',ticket_date:'2026-10-29',establishment:'Parking',amount:'12.50',currency:'EUR',document_type:'TICKET'};
 test('rejects impossible dates, ambiguous payments and unsafe amounts',()=>{
@@ -32,4 +33,16 @@ test('CRM permissions and integration secret fail closed without contacting Supa
     assert.equal(reject.status,400);
     assert.match((await reject.json()).error,/motivo/);
   }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('new categories require a numbered technician; currency normalizes',()=>{
+ for(const category of ['Autopista','Comidas'])assert.equal(validateReview({...valid,category,currency:'Eur'}).currency,'EUR');
+ assert.throws(()=>validateReview({...valid,technician:'Pagos Tarjeta'}));
+});
+test('OBRAMAT totals are checked and inconsistent OCR requires manual confirmation',()=>{
+ const actual={amount:16.54,total_net:13.67,total_tax:2.87,payment_amount:16.54,line_totals:[12.45,1.95,2.14],currency:'eur'};
+ assert.equal(normalizeTicketOcr(actual,'TECNICO 04').amount,'16.54');
+ assert.equal(normalizeTicketOcr(actual,'TECNICO 04').amount_warning,undefined);
+ assert.match(normalizeTicketOcr({...actual,amount:137.5},'TECNICO 04').amount_warning,/no coinciden|no coincide/);
+ assert.match(normalizeTicketOcr({amount:16.54},'TECNICO 04').amount_warning,/No se pudo contrastar/);
 });

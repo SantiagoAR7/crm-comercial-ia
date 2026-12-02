@@ -8,7 +8,7 @@ export default async function ServiceDelivery({ id, kind, result, inline = false
   const notice = id ? await getNotice(id) : null;
   const document: ServiceDocument = kind === 'certificado' ? 'certificado' : 'parte';
   if (!notice || notice.stage !== 3 || (document === 'certificado' && !notice.refrigerantWork?.technicianCredential)) {
-    return <p>El documento no está disponible. <Link href="/servicio-tecnico" className="underline">Volver a avisos</Link></p>;
+    return <p>El documento no está disponible. <Link href="/servicio-tecnico?vista=avisos" className="underline">Volver a avisos</Link></p>;
   }
   const history = await listServiceDeliveries(notice.id);
   const status: Record<DeliveryState, string> = {

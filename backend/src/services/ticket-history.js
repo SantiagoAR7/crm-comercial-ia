@@ -20,7 +20,7 @@ function monthQuery(db,month,test){
 }
 export async function backupManifest(month,test=false){
   const db=ticketDb();const records=[];
-  for(let offset=0;;offset+=500){const rows=dbResult(await monthQuery(db,month,test).range(offset,offset+499));records.push(...rows.map(r=>({id:r.id,owner:r.bot_alias==='Pagos Tarjeta'?'Pagos Tarjeta':r.technician||r.bot_alias})));if(rows.length<500)break;}
+  for(let offset=0;;offset+=500){const rows=dbResult(await monthQuery(db,month,test).range(offset,offset+499));records.push(...rows.map(r=>({id:r.id,owner:r.technician||r.bot_alias})));if(rows.length<500)break;}
   const grouped=new Map();for(const r of records){if(!grouped.has(r.owner))grouped.set(r.owner,[]);grouped.get(r.owner).push(r.id);}
   const files=[];
   for(const [owner,ids] of grouped)for(let i=0;i<ids.length;i+=5){const part=Math.floor(i/5)+1;files.push({month,owner,ids:ids.slice(i,i+5),test,folder:'Tickets Automatización Telegram - PRUEBAS',fileName:`${test?'PRUEBA__':''}${month}__${owner.replace(/ /g,'_')}__parte-${String(part).padStart(4,'0')}.json.gz`});}

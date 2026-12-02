@@ -1,11 +1,13 @@
+import { loginPortal } from './portal/actions';
+import { destinations, portalIdentity } from './portal/session';
 import Image from 'next/image';
 import Link from 'next/link';
-import { BarChart3, BriefcaseBusiness, FileCheck2, Network, Search, Workflow, Wrench } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ClipboardCheck, FileCheck2, Network, Search, Workflow, Wrench } from 'lucide-react';
 
 const modules = [
   {
     href: '/crm',
-    title: 'CRM principal',
+    title: 'Campañas de mantenimiento',
     description: 'Contactos, instalaciones, campañas, oportunidades y seguimiento comercial.',
     icon: BriefcaseBusiness,
     accent: 'from-blue-700 to-blue-950',
@@ -37,12 +39,21 @@ const modules = [
   },
   {
     href: '/facturas',
-    title: 'Facturas y tickets',
-    description: 'Revisión y aprobación de documentos enviados por los técnicos.',
+    title: 'Gestión documental',
+    description: 'Tickets de técnicos, facturas y albaranes de compra en un mismo módulo.',
     icon: FileCheck2,
     accent: 'from-emerald-500 to-emerald-800',
     badge: 'Administración',
   },
+  {
+    href: '/ot-auto',
+    title: 'OT creadas automáticamente',
+    description: 'Historial de órdenes de trabajo, datos de cada persona y correos de confirmación.',
+    icon: ClipboardCheck,
+    accent: 'from-cyan-500 to-blue-900',
+    badge: 'Postventa',
+  },
+
   {
     href: '/servicio-tecnico',
     title: 'Servicio técnico',
@@ -59,37 +70,68 @@ const modules = [
     accent: 'from-blue-600 to-indigo-900',
     badge: 'Automatización',
   },
-
 ];
 
-export default function ModulesPage() {
+function PortalHeader({ authenticated = false }: { authenticated?: boolean }) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#eef3f9] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-      <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-blue-200/60 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-40 -right-32 h-[30rem] w-[30rem] rounded-full bg-red-100/80 blur-3xl" />
-
-      <div className="relative mx-auto max-w-7xl">
         <header className="overflow-hidden rounded-[2rem] bg-[linear-gradient(125deg,#061a35_0%,#082b5b_52%,#0b4481_100%)] px-6 py-8 text-white shadow-2xl shadow-blue-950/20 sm:px-10 sm:py-10">
-          <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center">
-            <div className="flex items-center gap-4">
+          <div className={authenticated ? "flex flex-col gap-8 md:flex-row md:items-center" : "flex justify-center"}>
+            <div className={authenticated ? "flex items-center gap-4" : "flex flex-wrap items-center justify-center gap-4 text-center"}>
               <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-xl shadow-slate-950/20">
                 <Image src="/icon.png" alt="Davofrío" width={68} height={68} priority />
               </div>
               <div>
                 <p className="text-sm font-bold uppercase tracking-[0.22em] text-blue-200">Portal corporativo</p>
                 <h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">DAVOFRÍO</h1>
-                <p className="mt-1 text-sm text-blue-100 sm:text-base">Selecciona el módulo al que quieres acceder</p>
+                {authenticated && <p className="mt-1 text-sm text-blue-100 sm:text-base">Elige uno de tus módulos</p>}
               </div>
-            </div>
-            <div className="rounded-2xl border border-white/15 bg-white/10 px-5 py-4 text-sm text-blue-50 backdrop-blur">
-              <p className="font-bold text-white">Un único punto de entrada</p>
-              <p className="mt-1 max-w-sm leading-6 text-blue-100">Cada área mantiene su acceso y sus permisos independientes.</p>
             </div>
           </div>
         </header>
+  );
+}
+
+export default async function ModulesPage({ searchParams }: { searchParams: Promise<{ error?: string; ayuda?: string }> }) {
+  const identity = await portalIdentity();
+  const { error, ayuda } = await searchParams;
+  if (!identity) return <main className="relative grid min-h-screen place-items-center overflow-hidden bg-[#eef3f9] px-5 py-8 sm:px-8">
+    <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-blue-200/60 blur-3xl" />
+    <div className="pointer-events-none absolute -bottom-40 -right-32 h-[30rem] w-[30rem] rounded-full bg-red-100/80 blur-3xl" />
+    <div className="relative w-full max-w-lg">
+      <PortalHeader />
+      <section aria-labelledby="login-heading" className="relative mt-5 w-full space-y-5 overflow-hidden rounded-3xl border border-white bg-white p-6 shadow-xl shadow-slate-300/50 sm:p-8">
+      <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-sky-500 via-blue-700 to-blue-950" />
+      <h2 id="login-heading" className="text-center text-2xl font-extrabold tracking-tight text-[#082b5b]">Acceso al portal</h2>
+      <form action={loginPortal} className="space-y-4">
+        <label className="block font-semibold">Usuario<input name="username" required maxLength={80} autoComplete="username" className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-normal focus-visible:outline-2 focus-visible:outline-blue-600" /></label>
+        <label className="block font-semibold">Contraseña<input name="password" required type="password" maxLength={256} autoComplete="current-password" className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-normal focus-visible:outline-2 focus-visible:outline-blue-600" /></label>
+        {error && <p role="alert" className="text-sm text-red-800">{error === 'config' ? 'El acceso no está disponible ahora. Inténtalo nuevamente.' : 'Usuario o contraseña incorrectos, o demasiados intentos.'}</p>}
+        <button className="w-full rounded-xl bg-gradient-to-r from-[#082b5b] to-[#0b4481] p-3 font-bold text-white shadow-md shadow-blue-950/20 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Iniciar sesión</button>
+      </form>
+      <nav className="flex flex-wrap justify-center gap-x-4 gap-y-3 border-t border-slate-200 pt-4 text-sm font-medium text-blue-900" aria-label="Ayuda de acceso">
+        <Link className="underline" href="/?ayuda=usuario">Olvidé mi usuario</Link>
+        <Link className="underline" href="/?ayuda=clave">Olvidé mi contraseña</Link>
+        <a className="underline" href="mailto:transformaciondigital@davofrio.com">Contactar con administración</a>
+      </nav>
+      {(ayuda === 'usuario' || ayuda === 'clave') && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm">
+        <a className="font-semibold underline" href={'mailto:transformaciondigital@davofrio.com?subject=' + encodeURIComponent(ayuda === 'usuario' ? 'Recuperar usuario del portal' : 'Restablecer contraseña del portal')}>
+          {ayuda === 'usuario' ? 'Solicitar recuperación de usuario' : 'Solicitar restablecimiento de contraseña'}
+        </a>
+      </p>}
+      </section>
+    </div>
+  </main>;
+  const allowed = new Set<string>(identity.modules.map(module => destinations[module]));
+  return (
+    <main className="relative min-h-screen overflow-hidden bg-[#eef3f9] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+      <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-blue-200/60 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-40 -right-32 h-[30rem] w-[30rem] rounded-full bg-red-100/80 blur-3xl" />
+
+      <div className="relative mx-auto max-w-7xl">
+        <PortalHeader authenticated />
 
         <section className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-label="Módulos disponibles">
-          {modules.map(({ href, title, description, icon: Icon, accent, badge }) => (
+          {modules.filter(module => allowed.has(module.href)).map(({ href, title, description, icon: Icon, accent, badge }) => (
             <Link
               key={href}
               href={href}

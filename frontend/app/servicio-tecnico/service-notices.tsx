@@ -1,3 +1,6 @@
+import ExpertisLink from './service-expertis-link';
+import { servicePriorities } from './service-priority';
+import ServiceExtraWork from './service-extra-view';
 import { ServiceBillingDraft } from './service-billing-view';
 import ServiceDelivery from './service-delivery';
 import { downloadUrl } from './service-document';
@@ -212,7 +215,7 @@ async function EquipmentHistory({ notice, page, effective, equipment }: { notice
   </section>;
 }
 
-async function NoticeDetails({ notice, effective, technician, equipment, deliveryResult, billingResult }: { notice: ServiceNotice; effective: ServiceContract | null; technician?: string; equipment: Equipment | null; deliveryResult?: string; billingResult?: string }) {
+async function NoticeDetails({ notice, effective, technician, equipment, deliveryResult, billingResult, extraResult, expertisResult }: { notice: ServiceNotice; effective: ServiceContract | null; technician?: string; equipment: Equipment | null; deliveryResult?: string; billingResult?: string; extraResult?: string; expertisResult?: string }) {
   const total = priceForCustomer(notice.payers, notice);
   const pendingVisit = notice.stage === 2 && !notice.appointment;
   const visitChanges = !technician ? visitChangesFor(notice) : [];
@@ -234,7 +237,9 @@ async function NoticeDetails({ notice, effective, technician, equipment, deliver
         <dt>Equipo</dt><dd>{notice.equipment || '—'}</dd>
         <dt>Número de serie</dt><dd>{notice.serial || '—'}</dd>
         {equipment?.location && <><dt>Ubicación de la instalación</dt><dd>{equipment.location}</dd></>}
+        <dt>Prioridad</dt><dd>{notice.priority || 'Normal'}</dd>
         <dt>Origen</dt><dd>{notice.origin || '—'}</dd>
+        {!technician && notice.intake?.orderNumber && <><dt>OT indicada al recibir el aviso</dt><dd>{notice.intake.orderNumber}</dd></>}
         {notice.preventiveDate && <><dt>Revisión prevista</dt><dd>{notice.preventiveDate.split('-').reverse().join('/')}</dd></>}
         <dt>Cobertura</dt><dd>{notice.coverage}</dd>
         {!technician && notice.stage >= 1 && <>
@@ -288,6 +293,8 @@ async function NoticeDetails({ notice, effective, technician, equipment, deliver
         }</li>)}
       </ol>
     </article>
+    {!technician && <ExpertisLink notice={notice.id} result={expertisResult} />}
+    {notice.stage >= 2 && <ServiceExtraWork notice={notice} technician={technician} result={extraResult} />}
     {!technician && notice.stage === 3 && <ServiceBillingDraft notice={notice} result={billingResult} />}
     {!technician && notice.stage === 3 && <ServiceDelivery id={notice.id} kind="parte" result={deliveryResult} inline />}
     {!technician && <datalist id="technician-options">{options.map(account => <option key={account.username} value={account.technicianId} />)}</datalist>}
@@ -461,8 +468,8 @@ async function NoticeDetails({ notice, effective, technician, equipment, deliver
   </div>;
 }
 
-export default async function ServiceNotices({ noticeId, create, error, equipmentId, search, historyPage, rescheduled, technician, conflictId, deliveryResult, billingResult }: {
-  noticeId?: string; create: boolean; error?: string; equipmentId?: string; search?: string; historyPage?: string; rescheduled?: boolean; technician?: string; conflictId?: string; deliveryResult?: string; billingResult?: string;
+export default async function ServiceNotices({ noticeId, create, error, equipmentId, search, historyPage, rescheduled, technician, conflictId, deliveryResult, billingResult, extraResult, expertisResult }: {
+  noticeId?: string; create: boolean; error?: string; equipmentId?: string; search?: string; historyPage?: string; rescheduled?: boolean; technician?: string; conflictId?: string; deliveryResult?: string; billingResult?: string; extraResult?: string; expertisResult?: string;
 }) {
   const candidate = noticeId ? await getNotice(noticeId) : null;
   const notice = candidate && (!technician || (candidate.stage >= 2 && noticeBelongsToTechnician(candidate, technician))) ? candidate : null;
@@ -481,7 +488,7 @@ export default async function ServiceNotices({ noticeId, create, error, equipmen
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-bold">Avisos</h2>
       {create || noticeId
-        ? <Link className="font-semibold text-blue-900 underline" href={technician ? base + '?vista=ordenes' : base}>{technician ? 'Volver a mis órdenes' : 'Volver a avisos'}</Link>
+        ? <Link className="font-semibold text-blue-900 underline" href={technician ? base + '?vista=ordenes' : base + '?vista=avisos'}>{technician ? 'Volver a mis órdenes' : 'Volver a avisos'}</Link>
         : <Link className={primary} href={base + '?nuevo=1'}>Nuevo aviso</Link>}
     </div>
     {!!pending.length && <section className={panel + ' space-y-3'}>
@@ -522,12 +529,13 @@ export default async function ServiceNotices({ noticeId, create, error, equipmen
           <Field name="equipment" label="Equipo o modelo" />
           <Field name="serial" label="Número de serie" />
         </>}
+        <Selection name="priority" label="Prioridad" options={servicePriorities} />
         <Selection name="origin" label="Origen" options={['Teléfono', 'WhatsApp', 'Fabricante', 'Otro']} />
       </div>
       <Notes name="issue" label="Avería comunicada" maxLength={2000} required />
     </NoticeForm> : notice ? <>
       {!technician && <EquipmentHistory notice={notice} page={page} effective={effective} equipment={equipment} />}
-      <NoticeDetails billingResult={billingResult} deliveryResult={deliveryResult} notice={notice} effective={effective} technician={technician} equipment={equipment} />
+      <NoticeDetails expertisResult={expertisResult} extraResult={extraResult} billingResult={billingResult} deliveryResult={deliveryResult} notice={notice} effective={effective} technician={technician} equipment={equipment} />
     </> : (
       <div className={panel}>
         {notices.length ? <ul className="divide-y divide-slate-200">

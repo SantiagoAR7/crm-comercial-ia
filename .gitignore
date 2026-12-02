@@ -27,3 +27,7 @@ backend/work/
 .idea/
 .vscode/
 *.code-workspace
+
+# Artefactos generados en producción (no forman parte del código fuente)
+frontend/public/email-propuesta/
+frontend/public/proximos-pasos.html

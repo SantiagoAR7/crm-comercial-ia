@@ -1,3 +1,5 @@
+import type { ServicePriority } from './service-priority';
+import type { ExtraWork } from './service-extra';
 import type { BillingReview } from './service-billing';
 import { randomUUID } from 'node:crypto';
 import type { IncompleteVisit } from './service-visit-outcome';
@@ -30,7 +32,11 @@ export type VisitChange = {
 };
 
 export type ServiceNotice = {
+  intake?: { source: 'centralita' | 'expertis'; sourceId: string; orderNumber?: string; test: boolean };
+  priority?: ServicePriority;
+  firstAttendedAt?: string;
   billingReview?: BillingReview;
+  extraWork?: ExtraWork[];
   visitRevision?: string;
   incompleteVisits?: IncompleteVisit[];
   visitChanges?: VisitChange[];
@@ -349,7 +355,7 @@ export async function startServiceNotice(notice: ServiceNotice, startedAt: strin
     ...visitRevisionFilter(record.visitRevision),
   }, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ record: { ...record, startedAt } }),
+    body: JSON.stringify({ record: { ...record, startedAt, firstAttendedAt: record.firstAttendedAt || startedAt } }),
   });
   return rows.length === 1;
 }
@@ -426,4 +432,13 @@ async function updateVisitRecord(notice: ServiceNotice, update: Partial<ServiceN
 
 export function saveBillingReview(notice: ServiceNotice, review: BillingReview) {
   return updateVisitRecord(notice, { billingReview: review, visitRevision: randomUUID() });
+}
+
+export function saveExtraWork(notice: ServiceNotice, extraWork: ExtraWork[], accepted = false) {
+  return updateVisitRecord(notice, {
+    extraWork, visitRevision: randomUUID(),
+    ...(accepted && notice.billingReview?.state === 'ready' ? {
+      billingReview: { ...notice.billingReview, state: 'review' },
+    } : {}),
+  });
 }

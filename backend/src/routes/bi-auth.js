@@ -34,7 +34,7 @@ biAuthRouter.post('/login', (req, res) => {
       : { count: 0, expiresAt: now + attemptWindowMs };
     activeEntry.count += 1;
     attempts.set(key, activeEntry);
-    return res.status(401).json({ error: 'Correo o contraseña BI incorrectos.' });
+    return res.status(401).json({ error: 'Usuario o contraseña BI incorrectos.' });
   }
 
   attempts.delete(key);

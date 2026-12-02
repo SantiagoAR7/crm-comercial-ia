@@ -1,4 +1,5 @@
 'use client';
+import RecoveryLinks from '../../components/recovery-links';
 
 import { FormEvent, useState } from 'react';
 import Image from 'next/image';
@@ -41,16 +42,16 @@ export default function LoginPage() {
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-1 shadow-md ring-1 ring-slate-100">
             <Image src="/icon.png" alt="Davofrío" width={58} height={58} priority />
           </div>
-          <div><p className="text-xl font-extrabold tracking-wide text-[#082b5b]">DAVOFRÍO</p><p className="text-sm font-medium text-slate-500">CRM comercial</p></div>
+          <div><p className="text-xl font-extrabold tracking-wide text-[#082b5b]">DAVOFRÍO</p><p className="text-sm font-medium text-slate-500">Campañas de mantenimiento</p></div>
         </div>
         <div className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.15em] text-blue-800"><LockKeyhole size={13} />Acceso privado</div>
         <h1 className="mt-4 text-3xl font-bold text-slate-950">Bienvenido</h1>
         <p className="mt-2 text-sm text-slate-500">Identifícate para acceder a los datos y campañas.</p>
 
         <label className="mt-7 block text-sm font-semibold text-slate-700">
-          Correo electrónico
+          Usuario
           <input
-            type="email"
+            type="text"
             autoComplete="username"
             required
             value={email}
@@ -72,6 +73,7 @@ export default function LoginPage() {
 
         {message && <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{message}</div>}
 
+        <RecoveryLinks profile="crm"/>
         <button disabled={loading} className="mt-6 w-full rounded-xl bg-[#082b5b] px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-950/15 transition hover:bg-[#0b3975] disabled:cursor-not-allowed disabled:opacity-60">
           {loading ? 'Comprobando…' : 'Iniciar sesión'}
         </button>

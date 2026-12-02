@@ -38,6 +38,8 @@ type Candidate = {
   brand: string | null;
   model: string | null;
   equipment_type: string | null;
+  warranty_status: 'EN_GARANTIA' | 'FUERA_DE_GARANTIA' | 'NO_IDENTIFICADA';
+  warranty_category: string | null;
 };
 
 type CampaignRun = {
@@ -135,6 +137,8 @@ export default function CampaignDetailPage() {
     previewed: 0,
     withPhone: 0,
     withEmail: 0,
+    cooldownExcluded: 0,
+    cooldownSourceCampaign: null as string | null,
   });
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -455,6 +459,13 @@ export default function CampaignDetailPage() {
         <Metric label="Con email" value={contacts.length ? contacts.filter((item) => Boolean(item.normalized_email)).length : summary.withEmail} icon={<Mail size={18} />} />
         <Metric label="Generados" value={campaign?.contacts_count || 0} icon={<CheckCircle2 size={18} />} />
       </div>
+
+      {summary.cooldownExcluded > 0 && (
+        <div className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <strong>{summary.cooldownExcluded}</strong> clientes se han excluido temporalmente porque indicaron que no estaban interesados en la campaña anterior del mismo tipo
+          {summary.cooldownSourceCampaign ? ` (${summary.cooldownSourceCampaign})` : ''}. Volverán a ser elegibles después de esta campaña.
+        </div>
+      )}
 
       {runs.length > 0 && (
         <section className="mb-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -793,6 +804,7 @@ function CandidateTable({ rows }: { rows: Candidate[] }) {
               <th className="px-5 py-3">Contacto</th>
               <th className="px-5 py-3">Marca / modelo</th>
               <th className="px-5 py-3">Equipo</th>
+              <th className="px-5 py-3">Garantía</th>
               <th className="px-5 py-3">Provincia</th>
               <th className="px-5 py-3">Teléfono</th>
               <th className="px-5 py-3">Email</th>
@@ -814,6 +826,9 @@ function CandidateTable({ rows }: { rows: Candidate[] }) {
                 <td className="px-5 py-3 text-slate-700">
                   {contact.equipment_type || '—'}
                 </td>
+                <td className="px-5 py-3">
+                  <CandidateWarrantyBadge status={contact.warranty_status} category={contact.warranty_category} />
+                </td>
                 <td className="px-5 py-3 text-slate-700">
                   {contact.province || '—'}
                 </td>
@@ -828,7 +843,7 @@ function CandidateTable({ rows }: { rows: Candidate[] }) {
 
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-5 py-14 text-center text-slate-500">
+                <td colSpan={8} className="px-5 py-14 text-center text-slate-500">
                   Aplica los filtros para calcular candidatos.
                 </td>
               </tr>
@@ -837,6 +852,25 @@ function CandidateTable({ rows }: { rows: Candidate[] }) {
         </table>
       </div>
     </section>
+  );
+}
+
+function CandidateWarrantyBadge({ status, category }: { status: Candidate['warranty_status']; category: string | null }) {
+  const label = status === 'EN_GARANTIA'
+    ? 'En garantía'
+    : status === 'FUERA_DE_GARANTIA'
+      ? 'Fuera de garantía'
+      : 'No identificada';
+  const color = status === 'EN_GARANTIA'
+    ? 'bg-emerald-100 text-emerald-800'
+    : status === 'FUERA_DE_GARANTIA'
+      ? 'bg-amber-100 text-amber-800'
+      : 'bg-slate-100 text-slate-600';
+
+  return (
+    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${color}`}>
+      {category ? `${label} · ${category}` : label}
+    </span>
   );
 }
 

@@ -20,10 +20,13 @@ export function billingDraft(notice: ServiceNotice) {
   }));
   const confirmed = lines.every(({ payer, amount }) =>
     payer !== 'pending' && (payer !== 'customer' || (amount !== null && (amount === 0 || Boolean(accepted)))));
+  const approvedExtras = (notice.extraWork || []).filter(extra => extra.decision?.outcome === 'accepted');
+  const extraTotal = approvedExtras.reduce((sum, extra) => sum + (extra.amount ?? 0), 0);
+  const originalTotal = confirmed ? lines.reduce((sum, line) => sum + (line.payer === 'customer' ? line.amount ?? 0 : 0), 0) : null;
   return {
-    lines, confirmed,
+    lines, confirmed, approvedExtras, originalTotal,
     version: acceptedIndex + 1,
-    total: confirmed ? lines.reduce((sum, line) => sum + (line.payer === 'customer' ? line.amount ?? 0 : 0), 0) : null,
+    total: originalTotal === null ? null : originalTotal + extraTotal,
   };
 }
 

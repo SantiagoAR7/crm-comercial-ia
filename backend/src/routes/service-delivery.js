@@ -21,10 +21,11 @@ serviceDeliveryRouter.post('/', raw({ type: 'application/json', limit: '4mb' }),
   let envelope;
   try { envelope = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).json({ outcome: 'failed' }); }
   const { to, subject, message, file, filename, attempt, test, noticeType } = envelope || {};
+  const textOnly = noticeType === 'visit' || noticeType === 'extra';
   if (typeof test !== 'boolean' || typeof to !== 'string' || to.length > 254 || !address.test(to)
     || (test && to.toLowerCase() !== mailbox) || typeof subject !== 'string' || !subject.trim() || subject.length > 160 || /[\r\n]/.test(subject)
     || typeof message !== 'string' || !message.trim() || message.length > 4000
-    || (noticeType === 'visit' ? file !== undefined || filename !== undefined
+    || (textOnly ? file !== undefined || filename !== undefined
       : noticeType !== undefined || typeof file !== 'string' || !file.startsWith('JVBERi0') || file.length > 3_900_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(file)
     || typeof filename !== 'string' || (!/^(parte|certificado)-davofrio-[a-f0-9-]{36}\.pdf$/i.test(filename)
       && !/^presupuesto-davofrio-[a-f0-9-]{36}-v[1-9][0-9]*\.pdf$/i.test(filename)))
@@ -33,7 +34,7 @@ serviceDeliveryRouter.post('/', raw({ type: 'application/json', limit: '4mb' }),
   try {
     const reference = await sendGraphMail({
       mailbox, to, subject, text: message, reference: attempt,
-      attachments: noticeType === 'visit' ? [] : [{ '@odata.type': '#microsoft.graph.fileAttachment', name: filename, contentType: 'application/pdf', contentBytes: file }],
+      attachments: textOnly ? [] : [{ '@odata.type': '#microsoft.graph.fileAttachment', name: filename, contentType: 'application/pdf', contentBytes: file }],
     });
     return res.status(202).json({ outcome: 'accepted', reference });
   } catch (error) {

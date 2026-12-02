@@ -1,8 +1,10 @@
+import { portalIdentity } from '../portal/session';
 import { cookies } from 'next/headers';
 import { equals, serviceCookieName, sign } from '../gestion-estados/session';
 import { findServiceAccount, accountVersion, type Technician } from './technician-accounts';
 
 export async function getServiceAccess(): Promise<{ role: 'admin' } | { role: 'technician'; account: Technician } | null> {
+  if ((await portalIdentity())?.global) return { role: 'admin' };
   const token = (await cookies()).get(serviceCookieName)?.value;
   if (!token) return null;
   const [tag, username, expires, signature, extra] = token.split('.');

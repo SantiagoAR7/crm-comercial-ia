@@ -1,10 +1,10 @@
-export const categories = ['Aparcamientos', 'Combustible', 'Revisión', 'Supermercados', 'Varios'];
+export const categories = ['Aparcamientos', 'Combustible', 'Revisión', 'Supermercados', 'Autopista', 'Comidas', 'Varios'];
 export const payments = ['Pago con tarjeta', 'Pago en efectivo'];
 export const technicians = Array.from({ length: 17 }, (_, i) => `TECNICO ${String(i + 1).padStart(2, '0')}`);
 export function validateReview(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Datos de revisión inválidos.');
   const { technician, category, payment_method, ticket_date, establishment, amount, document_type } = value;
-  if (![...technicians,'Pagos Tarjeta'].includes(technician)) throw new Error('Selecciona un técnico válido.');
+  if (!technicians.includes(technician)) throw new Error('Selecciona un técnico válido.');
   if (!categories.includes(category) || !payments.includes(payment_method)) throw new Error('Selecciona clasificación y método de pago.');
   if (!['TICKET', 'FACTURA'].includes(document_type)) throw new Error('Selecciona el tipo de documento.');
   if (typeof ticket_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ticket_date) || !Number.isFinite(Date.parse(ticket_date)) || new Date(ticket_date).toISOString().slice(0, 10) !== ticket_date) throw new Error('Fecha de ticket inválida.');

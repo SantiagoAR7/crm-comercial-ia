@@ -25,7 +25,8 @@ El repositorio contiene el frontend, la API y parte de las migraciones. Los fluj
 | Prospección IA | Listas, enriquecimiento, ideas y seguimiento por email | Activación y límites de envío por configuración |
 | Business Intelligence | Consultar métricas del ERP en SQL Server | Credenciales exclusivamente en backend |
 | Redes | Consultar evidencias de publicaciones conservadas en n8n | Sincronización observacional |
-| Facturas y tickets | Revisar evidencias y aprobar o rechazar documentos | Sesión y Supabase independientes; exportaciones con checkpoints |
+| Gestión documental | Revisar tickets, facturas y albaranes; aprobar, rechazar, pagar y liquidar | Sesión y Supabase independientes; exportaciones con checkpoints |
+| OT automáticas | Consultar avisos recibidos, OT creadas y confirmaciones enviadas | Acceso independiente, sincronización con n8n e historial persistente |
 | Seguimiento | Tableros de Comercial y Mantenimiento y plantillas de correo | Disponible en el portal de Davofrío |
 | Servicio técnico | Alta de avisos, revisión de cobertura y precio, asignación de visita y cierre del parte | Disponible en el portal de Davofrío. Avisos e historial en Supabase |
 
@@ -76,7 +77,7 @@ Express y el servidor de Next.js ejecutan las integraciones que requieren creden
 - **Interfaz:** Next.js, React, TypeScript y Tailwind CSS.
 - **API:** Node.js, Express y pruebas con `node:test`.
 - **Datos:** Supabase/PostgreSQL y SQL Server.
-- **Integraciones:** n8n, Retell AI, Microsoft 365, Prospeo y OpenAI.
+- **Integraciones:** n8n, Retell AI, Microsoft 365, Prospeo, OpenAI y el Bridge de Expertis.
 - **Entrega:** Docker Compose, proxy inverso y GitHub Actions.
 
 ## Verificar el código

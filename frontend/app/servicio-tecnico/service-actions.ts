@@ -1,5 +1,6 @@
 'use server';
 
+import { servicePriorities } from './service-priority';
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -60,7 +61,7 @@ export async function saveNotice(form: FormData) {
     const issue = read(form, 'issue', 2000);
     if (!customer || !issue) redirect(base + '?nuevo=1&error=datos');
     const notice: ServiceNotice = {
-      id, stage: 0, worksheetRequired: true, customer, issue, phone: read(form, 'phone', 40) || equipment?.normalized_phone || '',
+      id, stage: 0, priority: servicePriorities.find(priority => priority === read(form, 'priority')) || 'Normal', worksheetRequired: true, customer, issue, phone: read(form, 'phone', 40) || equipment?.normalized_phone || '',
       equipment: equipment ? equipmentLabel(equipment) : read(form, 'equipment'),
       serial: equipment ? equipment.serial_number || '' : read(form, 'serial'),
       equipmentId: equipment?.id, origin: read(form, 'origin'),

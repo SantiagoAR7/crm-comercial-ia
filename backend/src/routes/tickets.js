@@ -13,6 +13,38 @@ const handle = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) { res.status(error.status || 400).json({ error: error.status ? error.message : 'Revisa los datos enviados.' }); }
 };
 function validId(id) { if (!uuidPattern.test(id)) throw new Error('Identificador inválido.'); return id; }
+function applyBaseFilters(query, req) {
+  query = query.or('is_test.eq.false,file_id.like.codex-test-replay-%');
+  const month=String(req.query.month || currentMonth());
+  if(month!=='TODOS'){const {start,end}=monthBounds(month);query=query.gte('received_at',start).lt('received_at',end);}
+  if (req.query.technician) {
+    if (!technicians.includes(req.query.technician)) throw new Error('Técnico inválido.');
+    query = query.eq('technician', req.query.technician);
+  }
+  if (req.query.bot_alias) {
+    if (req.query.bot_alias !== 'Pagos Tarjeta') throw new Error('Bot inválido.');
+    query = query.eq('bot_alias', 'Pagos Tarjeta');
+  }
+  return query;
+}
+function applyStatusFilter(query, status) {
+  if (status === 'TODAS') return query;
+  if (!['PENDIENTE','APROBADA','RECHAZADA','PAGADO','LIQUIDADO'].includes(status)) throw new Error('Estado inválido.');
+  query = query.eq('status', status==='PAGADO'||status==='LIQUIDADO'?'APROBADA':status);
+  if(status==='LIQUIDADO')return query.not('liquidated_at','is',null);
+  if(status==='PAGADO')return query.not('paid_at','is',null).is('liquidated_at',null);
+  if(status==='APROBADA')return query.is('paid_at',null).is('liquidated_at',null);
+  return query;
+}
+function liquidatedSummary(rows) {
+  return rows.reduce((summary,row)=>{
+    const amount=Number(row.reviewed_data?.amount);
+    if(Number.isFinite(amount)){summary.total=Math.round((summary.total+amount)*100)/100;summary.count+=1;}
+    const currency=String(row.reviewed_data?.currency||'').trim().toUpperCase();
+    if(currency)summary.currency=summary.currency&&summary.currency!==currency?'VARIAS':currency;
+    return summary;
+  },{total:0,count:0,currency:'EUR'});
+}
 function requireReviewers(req, res, next) {
   const allowed = String(process.env.TICKETS_REVIEWER_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
   if (!allowed.includes(String(req.ticketsUser?.email || '').toLowerCase())) return res.status(403).json({ error: 'No tienes permisos para revisar facturas.' });
@@ -28,33 +60,27 @@ ticketIntegrationRouter.use((req, res, next) => {
 });
 
 ticketsRouter.get('/', handle(async (req, res) => {
-  let query = ticketDb().from('ticket_submissions').select('id,technician,bot_alias,status,received_at,reviewed_at,reviewed_by,rejection_reason,reviewed_data,proposed_data,version,is_test', { count: 'exact' }).or('is_test.eq.false,file_id.like.codex-test-replay-%').order('received_at', { ascending: false });
-  const month=String(req.query.month || currentMonth());
-  if(month!=='TODOS'){const {start,end}=monthBounds(month);query=query.gte('received_at',start).lt('received_at',end);}
+  const db = ticketDb();
+  let query = applyBaseFilters(db.from('ticket_submissions').select('id,technician,bot_alias,status,paid_at,paid_by,liquidated_at,liquidated_by,received_at,reviewed_at,reviewed_by,rejection_reason,reviewed_data,proposed_data,version,is_test', { count: 'exact' }), req);
+  const sort=String(req.query.sort||'received_desc');
+  if(!['received_desc','technician_asc','technician_desc'].includes(sort))throw new Error('Orden inválido.');
+  if(sort!=='received_desc')query=query.order('technician',{ascending:sort==='technician_asc',nullsFirst:false});
+  query=query.order('received_at',{ascending:false}).order('id');
   const status = String(req.query.status || 'PENDIENTE');
-  if (status !== 'TODAS') {
-    if (!['PENDIENTE','APROBADA','RECHAZADA'].includes(status)) throw new Error('Estado inválido.');
-    query = query.eq('status', status);
-  }
-  if (req.query.technician) {
-    if (!technicians.includes(req.query.technician)) throw new Error('Técnico inválido.');
-    query = query.eq('technician', req.query.technician);
-  }
-  if (req.query.bot_alias) {
-    if (req.query.bot_alias !== 'Pagos Tarjeta') throw new Error('Bot inválido.');
-    query = query.eq('bot_alias', 'Pagos Tarjeta');
-  }
+  query=applyStatusFilter(query,status);
+  const summaryRows = dbResult(await applyBaseFilters(db.from('ticket_submissions').select('reviewed_data'), req).eq('status','APROBADA').not('liquidated_at','is',null).limit(10000));
   const page = Math.max(0, Math.min(100000, Math.floor(Number(req.query.page) || 0)));
   const result = await query.range(page * 50, page * 50 + 49);
-  res.json({ data: dbResult(result), total: result.count, page, pageSize: 50 });
+  res.json({ data: dbResult(result), total: result.count, page, pageSize: 50, liquidated: liquidatedSummary(summaryRows) });
 }));
 ticketsRouter.get('/:id', handle(async (req, res) => {
   const db = ticketDb();
   const row = dbResult(await db.from('ticket_submissions').select('*').eq('id', validId(req.params.id)).single());
-  const signed = dbResult(await db.storage.from('ticket-evidence').createSignedUrl(row.storage_path, 120));
+  if(row.ocr_error&&!row.proposed_data.amount_warning)row.proposed_data={...row.proposed_data,amount_warning:'No se pudo leer el documento con seguridad. Revisa y confirma el importe con la foto original.'};
+  const signed = dbResult(await db.storage.from('ticket-evidence').createSignedUrl(row.storage_path, 600));
   const history = dbResult(await db.from('ticket_audit').select('*').eq('submission_id', row.id).order('created_at'));
-  const tasks = dbResult(await db.from('ticket_outbox').select('id,destination,status,attempts,last_error,created_at').eq('submission_id', row.id));
-  res.json({ data: row, imageUrl: signed.signedUrl, history, tasks });
+  const tasks = dbResult(await db.from('ticket_outbox').select('id,destination,version,status,attempts,last_error,created_at').eq('submission_id', row.id));
+  res.json({ data: row, imageUrl: signed.signedUrl, history, tasks:tasks.map(t=>({...t,label:t.destination==='TELEGRAM'?(row.paid_at&&t.version===row.version?'Aviso de pago':'Respuesta de revisión'):'OneDrive y Tickets Técnicos'})) });
 }));
 ticketsRouter.post('/:id/decision', handle(async (req, res) => {
   const body = req.body || {};
@@ -62,11 +88,27 @@ ticketsRouter.post('/:id/decision', handle(async (req, res) => {
   const reason = String(body.reason || '').trim();
   if (body.status === 'RECHAZADA' && (!reason || reason.length > 2000)) return res.status(400).json({ error: 'Indica el motivo de rechazo (máximo 2000 caracteres).' });
   let reviewed = {};
+  if(body.status==='APROBADA'){
+    const existing=dbResult(await ticketDb().from('ticket_submissions').select('proposed_data,ocr_error').eq('id',validId(req.params.id)).single());
+    if((existing.proposed_data?.amount_warning||existing.ocr_error)&&body.amount_confirmed!==true)throw new Error('Confirma el importe contrastándolo con la imagen original.');
+  }
   if (body.status === 'APROBADA') {
     try { reviewed = validateReview(body.data); } catch (error) { return res.status(400).json({ error: error.message }); }
   }
   const data = dbResult(await ticketDb().rpc('review_ticket', { p_id: validId(req.params.id), p_version: body.version, p_status: body.status, p_actor: req.ticketsUser.email, p_reason: reason, p_data: reviewed }));
   res.json({ data });
+}));
+
+ticketsRouter.post('/:id/paid',handle(async(req,res)=>{
+  if(!Number.isInteger(req.body?.version))throw new Error('Versión inválida.');
+  const data=dbResult(await ticketDb().rpc('mark_ticket_paid',{p_id:validId(req.params.id),p_version:req.body.version,p_actor:req.ticketsUser.email}));
+  res.json({data});
+}));
+
+ticketsRouter.post('/:id/liquidated',handle(async(req,res)=>{
+  if(!Number.isInteger(req.body?.version))throw new Error('Versión inválida.');
+  const data=dbResult(await ticketDb().rpc('mark_ticket_liquidated',{p_id:validId(req.params.id),p_version:req.body.version,p_actor:req.ticketsUser.email}));
+  res.json({data});
 }));
 
 ticketIntegrationRouter.post('/intake', handle(async (req, res) => {
@@ -97,7 +139,13 @@ ticketIntegrationRouter.post('/intake', handle(async (req, res) => {
   }
   const sourceReceivedAt = b.source_received_at && Number.isFinite(Date.parse(b.source_received_at)) ? new Date(b.source_received_at).toISOString() : null;
   const prior = dbResult(await db.from('ticket_submissions').select('id,status').eq('bot_id',identity.bot_id).eq('chat_id',identity.chat_id).eq('sha256',hash).order('received_at',{ascending:false}).limit(1).maybeSingle());
-  const insert = await db.from('ticket_submissions').upsert({ is_test: b.file_id.startsWith('codex-test-'), source_received_at: sourceReceivedAt, previous_submission_id: prior?.status==='RECHAZADA'?prior.id:null, ...identity, bot_alias: b.bot_alias, technician: b.technician || null, file_id: b.file_id, file_unique_id: b.file_unique_id, storage_path: path, sha256: hash, mime_type: b.mime_type, proposed_data: b.proposed_data || {}, ocr_error: String(b.ocr_error || '').slice(0, 1000) || null }, { onConflict: 'bot_id,chat_id,message_id', ignoreDuplicates: true }).select('id,status');
+  let technician=technicians.includes(b.technician)?b.technician:null;
+  if(!technician&&b.bot_alias==='Pagos Tarjeta'){
+    const matches=dbResult(await db.from('ticket_submissions').select('technician').eq('chat_id',identity.chat_id).eq('is_test',false).neq('bot_alias','Pagos Tarjeta'));
+    const candidates=[...new Set(matches.map(x=>x.technician).filter(x=>technicians.includes(x)))];
+    if(candidates.length===1)technician=candidates[0];
+  }
+  const insert = await db.from('ticket_submissions').upsert({ is_test: b.file_id.startsWith('codex-test-'), source_received_at: sourceReceivedAt, previous_submission_id: prior?.status==='RECHAZADA'?prior.id:null, ...identity, bot_alias: b.bot_alias, technician, file_id: b.file_id, file_unique_id: b.file_unique_id, storage_path: path, sha256: hash, mime_type: b.mime_type, proposed_data: b.proposed_data || {}, ocr_error: String(b.ocr_error || '').slice(0, 1000) || null }, { onConflict: 'bot_id,chat_id,message_id', ignoreDuplicates: true }).select('id,status');
   dbResult(insert);
   if (insert.data.length) return res.status(201).json({ data: insert.data[0], duplicate: false });
   let concurrent = db.from('ticket_submissions').select('id,status');

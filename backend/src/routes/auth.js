@@ -32,7 +32,7 @@ authRouter.post('/login', (req, res) => {
       : { count: 0, expiresAt: now + attemptWindowMs };
     activeEntry.count += 1;
     attempts.set(key, activeEntry);
-    return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+    return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   }
 
   attempts.delete(key);

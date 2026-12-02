@@ -10,7 +10,7 @@ export function archiveIdentity(submission) {
   const data=submission.reviewed_data;
   const timestamp=new Date(submission.source_received_at||submission.received_at);
   const parts=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(timestamp).map(p=>[p.type,p.value]));
-  const owner=submission.bot_alias==='Pagos Tarjeta'?'Pagos Tarjeta':data.technician;
+  const owner=data.technician;
   const slug=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]/g,'_');
   const test=submission.file_id?.startsWith('codex-test-');
   if(test&&!process.env.TICKETS_TEST_WORKBOOK_ID)fault('No hay un Excel de pruebas configurado.',409);
@@ -23,7 +23,7 @@ export function archiveIdentity(submission) {
 }
 export function excelValues(submission,state) {
   const data=submission.reviewed_data;
-  const row={ID_TICKET:submission.id,FECHA_RECEPCION:submission.source_received_at||submission.received_at,CLASIFICACION:data.category,ESTABLECIMIENTO:data.establishment,CIF_NIF:data.cif_nif||submission.proposed_data?.cif_nif||'',FECHA_TICKET:data.ticket_date,TOTAL:Number(data.amount),ESTADO:'APROBADA',RUTA_ONEDRIVE:state.folders.join('/'),NOMBRE_ARCHIVO:state.fileName,METODO_PAGO:data.payment_method};
+  const row={ID_TICKET:submission.id,FECHA_RECEPCION:submission.source_received_at||submission.received_at,CLASIFICACION:data.category,ESTABLECIMIENTO:data.establishment,CIF_NIF:data.cif_nif||submission.proposed_data?.cif_nif||'',FECHA_TICKET:data.ticket_date,TOTAL:Number(data.amount),ESTADO:submission.liquidated_at?'LIQUIDADO':submission.paid_at?'PAGADO':'APROBADA',RUTA_ONEDRIVE:state.folders.join('/'),NOMBRE_ARCHIVO:state.fileName,METODO_PAGO:data.payment_method};
   return state.headers.map(name=>name==='TOTAL'?row.TOTAL:safeText(row[String(name).trim().toUpperCase()]??''));
 }
 function fault(message,status=503){const e=new Error(message);e.status=status;throw e;}

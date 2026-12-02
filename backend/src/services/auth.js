@@ -1,3 +1,4 @@
+import { recoveryStore } from './account-store.js';
 import {
   createHmac,
   scryptSync,
@@ -26,7 +27,7 @@ function parseCookies(header = '') {
 }
 
 function sign(value, access = 'crm') {
-  const secret = access === 'social' ? process.env.SOCIAL_SESSION_SECRET : access === 'tickets' ? process.env.TICKETS_SESSION_SECRET : process.env.CRM_SESSION_SECRET;
+  const secret = access === 'auto-ot' ? process.env.AUTO_OT_SESSION_SECRET : access === 'social' ? process.env.SOCIAL_SESSION_SECRET : access === 'tickets' ? process.env.TICKETS_SESSION_SECRET : process.env.CRM_SESSION_SECRET;
   if (!secret) throw new Error('El secreto de sesión no está configurado.');
   return createHmac('sha256', secret).update(value).digest('base64url');
 }
@@ -35,6 +36,7 @@ export function createSessionToken(email, access = 'crm') {
   const payload = Buffer.from(JSON.stringify({
     email,
     access,
+    ver: recoveryStore().get(access)?.version,
     exp: Math.floor(Date.now() / 1000) + sessionDurationSeconds,
   })).toString('base64url');
 
@@ -56,6 +58,8 @@ export function verifySessionToken(token, expectedAccess = 'crm') {
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!decoded.email || Number(decoded.exp) <= Math.floor(Date.now() / 1000)) return null;
+    const current = recoveryStore().get(expectedAccess);
+    if (current && (String(decoded.email).toLowerCase() !== current.username.toLowerCase() || (decoded.ver ? decoded.ver !== current.version : current.changed))) return null;
     return decoded;
   } catch {
     return null;
@@ -70,31 +74,7 @@ export function getSession(req, cookieName = sessionCookieName, expectedAccess =
 }
 
 export function verifyCredentials(email, password, profile = 'crm') {
-  const prefix = profile === 'social' ? 'SOCIAL_ACCESS' : profile === 'tickets'
-    ? 'TICKETS_ACCESS'
-    : profile === 'bi'
-    ? 'BI_ACCESS'
-    : profile === 'prospecting'
-      ? 'PROSPECTING_ACCESS'
-      : 'CRM_ADMIN';
-  const configuredLogin = String(
-    process.env[`${prefix}_USERNAME`] ||
-    process.env[`${prefix}_EMAIL`] ||
-    '',
-  ).trim().toLowerCase();
-  const storedHash = String(process.env[`${prefix}_PASSWORD_HASH`] || '');
-  const [algorithm, saltHex, hashHex] = storedHash.split('$');
-
-  if (!configuredLogin || algorithm !== 'scrypt' || !saltHex || !hashHex) return false;
-  if (String(email || '').trim().toLowerCase() !== configuredLogin) return false;
-
-  try {
-    const expected = Buffer.from(hashHex, 'hex');
-    const actual = scryptSync(String(password || ''), Buffer.from(saltHex, 'hex'), expected.length);
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
-  } catch {
-    return false;
-  }
+  return recoveryStore().verify(profile, email, password);
 }
 
 export function sessionCookie(token, cookieName = sessionCookieName) {

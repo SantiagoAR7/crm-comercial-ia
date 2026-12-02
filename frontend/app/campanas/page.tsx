@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { CampaignTabs } from '@/components/campaign-tabs';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   CalendarDays,
@@ -179,6 +180,7 @@ export default function CampaignsPage() {
 
   return (
     <div className="p-8">
+      <CampaignTabs />
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-slate-500">Gestión comercial</p>

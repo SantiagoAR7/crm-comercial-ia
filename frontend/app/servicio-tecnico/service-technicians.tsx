@@ -1,3 +1,4 @@
+import { TeamToday } from './service-operations';
 import { madridDate } from './service-refrigerant';
 import { technicianDayName } from './service-technician-day';
 import Link from 'next/link';
@@ -7,7 +8,7 @@ import { technicianOptions } from './technician-accounts';
 const base = '/servicio-tecnico?vista=tecnicos';
 const link = 'font-semibold text-blue-900 underline';
 
-export default async function ServiceTechnicians({ selected, page }: { selected?: string; page?: string }) {
+export default async function ServiceTechnicians({ selected, page, filter }: { selected?: string; page?: string; filter?: string }) {
   const options = technicianOptions();
   const technician = options.find(item => item.technicianId === selected) || options[0];
   const index = /^\d{1,5}$/.test(page || '') ? Number(page) : 0;
@@ -18,6 +19,7 @@ export default async function ServiceTechnicians({ selected, page }: { selected?
   });
   return <section className="space-y-5">
     <h2 className="text-xl font-bold">Actividad por técnico</h2>
+    <TeamToday filter={filter} />
     {technician ? <>
       <form method="get" action="/servicio-tecnico" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-5">
         <input type="hidden" name="vista" value="tecnicos" />

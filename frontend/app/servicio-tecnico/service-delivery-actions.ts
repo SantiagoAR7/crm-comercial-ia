@@ -8,9 +8,10 @@ import { claimServiceDelivery, finishServiceDelivery, type DeliveryState } from 
 import { getServiceCertificate } from './service-certificate-store';
 import { renderServicePdf } from './service-pdf';
 import { quoteMailBody, quoteMailSubject } from './service-quote-mail';
-import { quoteResponseUrl } from './service-quote-link';
+import { extraResponseUrl, quoteResponseUrl } from './service-quote-link';
 import { quoteDeliveryInProgress } from './service-coverage';
-import { getNotice, updateNoticeQuote, updateVisitMail, visitChangesFor, type VisitMail } from './service-store';
+import { extraMoney } from './service-extra';
+import { getNotice, saveExtraWork, updateNoticeQuote, updateVisitMail, visitChangesFor, type VisitMail } from './service-store';
 
 import { visitMessage, visitSubject } from './service-visit-mail';
 
@@ -24,7 +25,7 @@ function read(form: FormData, key: string, max: number) {
 }
 
 async function deliver(secret: string, payload: {
-  to: string; subject: string; message: string; file?: string; filename?: string; noticeType?: 'visit'; attempt: string; test: boolean;
+  to: string; subject: string; message: string; file?: string; filename?: string; noticeType?: 'visit' | 'extra'; attempt: string; test: boolean;
 }): Promise<{ result: Exclude<DeliveryState, 'sending'>; reference?: string }> {
   const body = JSON.stringify(payload);
   const time = String(Date.now());
@@ -187,4 +188,46 @@ export async function sendVisitMail(form: FormData) {
     }
   }
   redirect(details + '&error=visitaSinConfirmar');
+}
+
+export async function sendExtraQuote(form: FormData) {
+  if ((await getServiceAccess())?.role !== 'admin') redirect(base + '/login');
+  const notice = await getNotice(read(form, 'notice', 36));
+  if (!notice) redirect(base);
+  const detail = base + '?aviso=' + notice.id;
+  const id = read(form, 'extraId', 36);
+  const extra = notice.extraWork?.find(item => item.id === id);
+  if (notice.stage < 2 || notice.billingReview?.state === 'linked' || !extra || extra.amount === undefined || extra.decision
+    || (extra.mail && extra.mail.state !== 'failed') || form.get('extraRevision') !== (notice.visitRevision || '')) {
+    redirect(detail + '&extra=estado#extras');
+  }
+  const to = read(form, 'recipient', 254).toLowerCase();
+  if (!email.test(to) || form.get('confirmRecipient') !== 'yes') redirect(detail + '&extra=datos#extras');
+  const secret = process.env.SERVICE_DELIVERY_SECRET;
+  if (!secret || secret.length < 32) redirect(detail + '&extra=correo#extras');
+  const attempt = randomUUID();
+  const pending = { attempt, recipient: to, at: new Date().toISOString(), state: 'sending' } as const;
+  const visibleLink = extraResponseUrl(notice.id, extra.id, attempt);
+  if (!await saveExtraWork(notice, (notice.extraWork || []).map(item => item.id === id ? { ...item, mail: pending } : item))) {
+    redirect(detail + '&extra=estado#extras');
+  }
+  const test = to === testAddress;
+  const { result } = await deliver(secret, {
+    to, attempt, test, noticeType: 'extra',
+    subject: (test ? '[PRUEBA] ' : '') + 'Davofrío | Presupuesto adicional · ' + extra.id.slice(0, 8).toUpperCase(),
+    message: 'Hola,\n\nTenemos una propuesta adicional para tu intervención de Servicio técnico.\n'
+      + 'Importe adicional: ' + extraMoney.format(extra.amount / 100)
+      + '\n\nConsulta el detalle y acepta o rechaza la propuesta en este enlace privado, válido durante 14 días:\n\n'
+      + visibleLink + '\n\nSaludos,\nServicio técnico de Davofrío',
+  });
+  for (let retry = 0; retry < 3; retry++) {
+    const latest = await getNotice(notice.id).catch(() => null);
+    if (!latest?.extraWork?.some(item => item.id === id && item.mail?.attempt === attempt)) break;
+    const extras = latest.extraWork.map(item => item.id === id ? { ...item, mail: { ...pending, state: result } } : item);
+    if (await saveExtraWork(latest, extras).catch(() => false)) {
+      revalidatePath(base);
+      redirect(detail + '&extra=guardado#extras');
+    }
+  }
+  redirect(detail + '&extra=correo#extras');
 }

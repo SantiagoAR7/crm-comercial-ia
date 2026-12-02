@@ -1,7 +1,22 @@
 import { Router } from 'express';
 import { supabase } from '../services/supabase.js';
+import { campaignWarrantyState } from '../services/campaign-exclusions.js';
+import { campaignEmailState } from '../services/campaign-email.js';
 
 export const installationsRouter = Router();
+
+function presentInstallation(row) {
+  const warranty = campaignWarrantyState(row);
+  const email = campaignEmailState(row.normalized_email, row);
+  return {
+    ...row,
+    warranty_status: warranty.status,
+    warranty_category: warranty.category,
+    campaign_email: email.usable || null,
+    campaign_email_blocked: email.blocked,
+    source_snapshot: undefined,
+  };
+}
 
 installationsRouter.post('/sync', async (_req, res) => {
   const webhookUrl = process.env.N8N_INSTALLATIONS_SYNC_WEBHOOK_URL;
@@ -176,7 +191,8 @@ installationsRouter.get('/', async (req, res) => {
       crm_notes,
       renewal_score,
       active,
-      updated_at
+      updated_at,
+      source_snapshot
     `, { count: 'exact' })
     .contains('source_snapshot', { warranty_status: 'FUERA_DE_GARANTIA' })
     .order('renewal_score', { ascending: false, nullsFirst: false })
@@ -219,7 +235,7 @@ installationsRouter.get('/', async (req, res) => {
   }
 
   return res.json({
-    data: data || [],
+    data: (data || []).map(presentInstallation),
     pagination: {
       page: safePage,
       pageSize: safePageSize,
@@ -243,5 +259,5 @@ installationsRouter.get('/:id', async (req, res) => {
     });
   }
 
-  return res.json({ data });
+  return res.json({ data: presentInstallation(data) });
 });

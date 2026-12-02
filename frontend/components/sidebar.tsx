@@ -40,7 +40,7 @@ export function Sidebar({ mobile = false, email = '', onClose }: SidebarProps) {
         </div>
         <div className="min-w-0">
           <p className="text-lg font-extrabold tracking-wide">DAVOFRÍO</p>
-          <p className="text-xs font-medium text-blue-200">CRM comercial</p>
+          <p className="text-xs font-medium text-blue-200">Campañas de mantenimiento</p>
         </div>
         {mobile && <button onClick={onClose} aria-label="Cerrar menú" className="ml-auto rounded-lg p-2 text-blue-100 hover:bg-white/10"><X size={20} /></button>}
       </div>

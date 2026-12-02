@@ -40,6 +40,10 @@ type Installation = {
   last_service_date: string | null;
   last_intervention_date: string | null;
   warranty_until: string | null;
+  warranty_status: 'EN_GARANTIA' | 'FUERA_DE_GARANTIA' | 'NO_IDENTIFICADA';
+  warranty_category: string | null;
+  campaign_email: string | null;
+  campaign_email_blocked: boolean;
   excluded_from_campaigns: boolean;
   exclusion_reason: string | null;
   crm_tags: string[];
@@ -371,6 +375,7 @@ export default function InstallationsPage() {
                 <th className="px-5 py-3">Ubicación</th>
                 <th className="px-5 py-3">Contacto</th>
                 <th className="px-5 py-3">Estado</th>
+                <th className="px-5 py-3">Garantía</th>
                 <th className="px-5 py-3">Renovación</th>
               </tr>
             </thead>
@@ -425,12 +430,16 @@ export default function InstallationsPage() {
                   <td className="px-5 py-4 text-slate-700">
                     <span className="block">{installation.normalized_phone || '—'}</span>
                     <span className="block max-w-[220px] truncate text-xs text-slate-500">
-                      {installation.normalized_email || '—'}
+                      {installation.campaign_email || (installation.campaign_email_blocked ? 'Correo administrativo descartado' : '—')}
                     </span>
                   </td>
 
                   <td className="px-5 py-4">
                     <StatusBadge status={installation.installation_status} excluded={installation.excluded_from_campaigns} />
+                  </td>
+
+                  <td className="px-5 py-4">
+                    <WarrantyBadge status={installation.warranty_status} category={installation.warranty_category} />
                   </td>
 
                   <td className="px-5 py-4">
@@ -441,7 +450,7 @@ export default function InstallationsPage() {
 
               {!loading && installations.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-5 py-16 text-center text-slate-500">
+                  <td colSpan={8} className="px-5 py-16 text-center text-slate-500">
                     No hay instalaciones que coincidan con los filtros.
                   </td>
                 </tr>
@@ -530,7 +539,10 @@ export default function InstallationsPage() {
                     text={[selected.population, selected.province].filter(Boolean).join(', ')}
                   />
                   <InfoLine icon={<Phone size={16} />} text={selected.normalized_phone} />
-                  <InfoLine icon={<Mail size={16} />} text={selected.normalized_email} />
+                  <InfoLine
+                    icon={<Mail size={16} />}
+                    text={selected.campaign_email || (selected.campaign_email_blocked ? 'Correo administrativo descartado para campañas' : null)}
+                  />
                 </div>
               </SectionCard>
 
@@ -540,6 +552,7 @@ export default function InstallationsPage() {
                     ['Último mantenimiento', formatDate(selected.last_service_date)],
                     ['Última intervención', formatDate(selected.last_intervention_date)],
                     ['Garantía hasta', formatDate(selected.warranty_until)],
+                    ['Estado de garantía', warrantyLabel(selected.warranty_status, selected.warranty_category)],
                     [
                       'Campañas',
                       selected.excluded_from_campaigns
@@ -638,4 +651,26 @@ function InfoLine({
 function formatDate(value: string | null | undefined) {
   if (!value) return '—';
   return new Intl.DateTimeFormat('es-ES').format(new Date(`${value}T00:00:00`));
+}
+
+function warrantyLabel(status: Installation['warranty_status'], category: string | null) {
+  const label = status === 'EN_GARANTIA'
+    ? 'En garantía'
+    : status === 'FUERA_DE_GARANTIA'
+      ? 'Fuera de garantía'
+      : 'No identificada';
+  return category ? `${label} · categoría ${category}` : label;
+}
+
+function WarrantyBadge({ status, category }: { status: Installation['warranty_status']; category: string | null }) {
+  const color = status === 'EN_GARANTIA'
+    ? 'bg-emerald-100 text-emerald-800'
+    : status === 'FUERA_DE_GARANTIA'
+      ? 'bg-amber-100 text-amber-800'
+      : 'bg-slate-100 text-slate-600';
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${color}`}>
+      {warrantyLabel(status, category)}
+    </span>
+  );
 }
