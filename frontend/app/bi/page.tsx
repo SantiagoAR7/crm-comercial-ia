@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -9,6 +10,7 @@ import {
   CalendarDays,
   CircleDollarSign,
   DatabaseZap,
+  House,
   LogOut,
   Menu,
   PackageSearch,
@@ -20,6 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
+
+const commercialEnabled = process.env.NEXT_PUBLIC_BI_COMMERCIAL_ENABLED === 'true';
 
 type MetricFormat = 'currency' | 'number' | 'percent';
 type ModuleMetric = { label: string; value: number; format: MetricFormat };
@@ -339,12 +343,12 @@ export default function BiPage() {
 
         <div className="my-6 h-px bg-white/10" />
         <nav className="space-y-5">
-          <section>
+          {commercialEnabled && <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Información contable</p>
             <button type="button" onClick={() => selectView('overview')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'overview' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
               <BarChart3 size={18} /> Resumen ejecutivo
             </button>
-          </section>
+          </section>}
 
           <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Comercial</p>
@@ -361,7 +365,10 @@ export default function BiPage() {
 
         <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">
           <p className="truncate text-xs font-medium text-blue-200">{username || 'Sesión BI'}</p>
-          <button onClick={loadOverview} disabled={loading} className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60">
+          <Link href="/" className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
+            <House size={17} /> Cambiar de módulo
+          </Link>
+          <button onClick={loadOverview} disabled={loading} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60">
             <RefreshCw size={17} className={loading ? 'animate-spin' : ''} /> Actualizar datos
           </button>
           <button onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
@@ -512,7 +519,7 @@ export default function BiPage() {
         </section>
         </>}
 
-        {view === 'accounts' && (
+        {commercialEnabled && view === 'accounts' && (
           <>
             <div className="mb-6">
               <p className="text-sm font-semibold text-slate-500">Consulta comercial</p>
@@ -523,7 +530,7 @@ export default function BiPage() {
           </>
         )}
 
-        {view === 'opportunities' && (
+        {commercialEnabled && view === 'opportunities' && (
           <>
             <div className="mb-6">
               <p className="text-sm font-semibold text-slate-500">Consulta comercial</p>

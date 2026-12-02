@@ -421,6 +421,13 @@ biRouter.get('/connection', async (_req, res) => {
   }
 });
 
+biRouter.use('/commercial', (_req, res, next) => {
+  if (process.env.BI_COMMERCIAL_ENABLED !== 'true') {
+    return res.status(404).json({ error: 'Módulo comercial no disponible.' });
+  }
+  return next();
+});
+
 biRouter.get('/commercial/accounts', async (req, res) => {
   try {
     const params = searchParams(req);
@@ -491,20 +498,16 @@ biRouter.get('/commercial/accounts/:companyId/activities', async (req, res) => {
           a.Texto AS description,
           a.RazonSocial AS businessName,
           a.Poblacion AS city,
-          mentioned.IDOfertaComercial AS mentionedOfferId,
-          mentioned.NumOferta AS mentionedOfferNumber
+          activityOffer.IDOfertaComercial AS mentionedOfferId,
+          activityOffer.NumOferta AS mentionedOfferNumber
         FROM vCIActividadesAvanzadas a
-        OUTER APPLY (
-          SELECT TOP (1) oc.IDOfertaComercial, oc.NumOferta
-          FROM tbOfertaComercialCabecera oc
-          WHERE oc.IDEmpresa = a.IDEmpresa
-            AND NULLIF(LTRIM(RTRIM(CAST(a.Texto AS nvarchar(max)))), '') IS NOT NULL
-            AND NULLIF(LTRIM(RTRIM(CAST(oc.NumOferta AS nvarchar(100)))), '') IS NOT NULL
-            AND CHARINDEX(CAST(oc.NumOferta AS nvarchar(100)), CAST(a.Texto AS nvarchar(max))) > 0
-          ORDER BY oc.FechaOferta DESC, oc.IDOfertaComercial DESC
-        ) mentioned
+        LEFT JOIN tbEmpresaActividad rawActivity ON rawActivity.IDActividad = a.IDActividad
+        LEFT JOIN tbOfertaComercialCabecera activityOffer ON activityOffer.IDOfertaComercial = rawActivity.IDOfertaComercial
         WHERE a.IDEmpresa = @companyId
-        ORDER BY COALESCE(a.FechaAlta, a.Fecha) DESC, a.IDActividad DESC
+        ORDER BY
+          CASE WHEN rawActivity.IDOfertaComercial IS NULL THEN 1 ELSE 0 END,
+          COALESCE(a.FechaAlta, a.Fecha) DESC,
+          a.IDActividad DESC
       `, { companyId }),
     ]);
 

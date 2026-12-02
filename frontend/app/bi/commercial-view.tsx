@@ -90,9 +90,16 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
   );
 }
 
-function ActivityList({ detail, loading }: { detail?: AccountDetail; loading: boolean }) {
+function ActivityList({ detail, loading, focusOfferId }: { detail?: AccountDetail; loading: boolean; focusOfferId?: string }) {
   if (loading) return <p className="p-5 text-sm text-slate-500">Consultando actividades…</p>;
   if (!detail) return null;
+
+  const linkedActivities = focusOfferId
+    ? detail.activities.filter((activity) => String(activity.mentionedOfferId || '') === String(focusOfferId))
+    : [];
+  const activities = focusOfferId
+    ? [...linkedActivities, ...detail.activities.filter((activity) => String(activity.mentionedOfferId || '') !== String(focusOfferId))]
+    : detail.activities;
 
   return (
     <div className="border-t border-slate-200 bg-slate-50 p-4">
@@ -101,7 +108,10 @@ function ActivityList({ detail, loading }: { detail?: AccountDetail; loading: bo
           <p className="font-bold text-slate-900">{detail.account.businessName || detail.account.companyId}</p>
           <p className="text-xs text-slate-500">Empresa {detail.account.companyId} · Cliente {detail.account.customerCode || 'sin código'}</p>
         </div>
-        <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.activities.length} actividades</span>
+        <div className="flex flex-wrap gap-2">
+          {focusOfferId && <span className={`rounded-full px-3 py-1 text-xs font-bold ${linkedActivities.length ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{linkedActivities.length ? `${linkedActivities.length} vinculada${linkedActivities.length === 1 ? '' : 's'} a la oferta` : 'Sin actividad vinculada a la oferta'}</span>}
+          <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-800">{detail.activities.length} actividades de la cuenta</span>
+        </div>
       </div>
       <div className="max-h-[38rem] overflow-auto rounded-lg border border-slate-200 bg-white">
         <table className="min-w-[150rem] text-sm">
@@ -110,8 +120,10 @@ function ActivityList({ detail, loading }: { detail?: AccountDetail; loading: bo
           </thead>
           <tbody className="divide-y divide-slate-100">
             {detail.activities.length === 0 && <tr><td colSpan={14} className="px-4 py-5 text-slate-500">Esta cuenta no tiene actividades.</td></tr>}
-            {detail.activities.map((activity) => (
-              <tr key={activity.activityId} className="align-top hover:bg-slate-50">
+            {activities.map((activity) => {
+              const isLinked = Boolean(focusOfferId) && String(activity.mentionedOfferId || '') === String(focusOfferId);
+              return (
+              <tr key={activity.activityId} className={`align-top ${isLinked ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-200' : 'hover:bg-slate-50'}`}>
                 <td className="px-3 py-3 whitespace-nowrap">{shortDate(activity.activityDate)}</td>
                 <td className="px-3 py-3 whitespace-nowrap">{shortDate(activity.createdAt)}</td>
                 <td className="px-3 py-3 text-center"><input type="checkbox" aria-label={`Seleccionar actividad ${activity.activityId}`} /></td>
@@ -123,11 +135,11 @@ function ActivityList({ detail, loading }: { detail?: AccountDetail; loading: bo
                 <td className="px-3 py-3">{activity.activityTypeDescription || 'Sin dato'}</td>
                 <td className="px-3 py-3">{activity.activityStatusDescription || 'Sin dato'}</td>
                 <td className="px-3 py-3 whitespace-nowrap">{activity.activityTime ? new Date(activity.activityTime).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Sin hora'}</td>
-                <td className="max-w-md px-3 py-3 whitespace-pre-wrap">{activity.description || 'Sin información'}{activity.mentionedOfferNumber && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{activity.mentionedOfferNumber}</span>}</td>
+                <td className="max-w-md px-3 py-3 whitespace-pre-wrap">{activity.description || 'Sin información'}{activity.mentionedOfferNumber && <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${isLinked ? 'bg-emerald-600 text-white' : 'bg-amber-100 text-amber-900'}`}>{isLinked ? 'Actividad vinculada · ' : 'Oferta · '}{activity.mentionedOfferNumber}</span>}</td>
                 <td className="px-3 py-3">{activity.businessName || 'Sin dato'}</td>
                 <td className="px-3 py-3">{activity.city || 'Sin dato'}</td>
               </tr>
-            ))}
+            );})}
           </tbody>
         </table>
       </div>
@@ -306,7 +318,7 @@ export function OpportunitiesView() {
                 {selected.offerNumber ? <><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-bold text-sky-800">{selected.offerNumber}</h3><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">Estado {selected.offerStatus || 'sin dato'}</span></div><p className="mt-1 text-sm font-semibold">{selected.offerDescription || 'Sin descripción'}</p><dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-slate-500">Fecha oferta</dt><dd>{shortDate(selected.offerDate)}</dd></div><div><dt className="text-slate-500">Validez</dt><dd>{shortDate(selected.validUntil)}</dd></div><div><dt className="text-slate-500">Cliente</dt><dd>{selected.customerCode || 'Sin código'}</dd></div><div><dt className="text-slate-500">Revisión</dt><dd>{selected.offerRevision ?? 0}</dd></div></dl><div className="mt-4"><p className="mb-1 text-xs font-bold uppercase text-slate-500">Observaciones</p><TextValue value={selected.offerObservations} /></div><div className="mt-4"><p className="mb-1 text-xs font-bold uppercase text-slate-500">Observaciones internas</p><TextValue value={selected.internalObservations} /></div></> : <p className="mt-3 text-sm text-slate-500">Esta oportunidad todavía no tiene oferta comercial.</p>}
               </article>
             </div>
-            <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white"><div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3"><FolderOpen size={18} className="text-sky-700" /><div><p className="font-bold">Cuenta CRM y actividades</p><p className="text-xs text-slate-500">Relación por empresa {selected.companyId}</p></div></div><ActivityList detail={accountDetail} loading={activitiesLoading} /></div>
+            <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white"><div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3"><FolderOpen size={18} className="text-sky-700" /><div><p className="font-bold">Cuenta CRM y actividades</p><p className="text-xs text-slate-500">Relación por empresa {selected.companyId}{selected.offerNumber ? ` · oferta ${selected.offerNumber}` : ''}</p></div></div><ActivityList detail={accountDetail} loading={activitiesLoading} focusOfferId={selected.offerId} /></div>
           </div>
         )}
       </div>
