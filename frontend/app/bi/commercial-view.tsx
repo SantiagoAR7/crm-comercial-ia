@@ -103,7 +103,7 @@ function filterQuery(filters: Record<string, string>) {
 
 function PaginationControls({ pagination, loading, onPage }: { pagination: Pagination; loading: boolean; onPage: (page: number) => void }) {
   return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-    <span>{pagination.total.toLocaleString('es-ES')} resultados · página {pagination.total ? pagination.page + 1 : 0} de {pagination.pages}</span>
+    <span>{loading && pagination.total === 0 ? 'Cargando datos de Expertis…' : `${pagination.total.toLocaleString('es-ES')} resultados · página ${pagination.total ? pagination.page + 1 : 0} de ${pagination.pages}`}</span>
     <div className="flex gap-2"><button type="button" disabled={loading || pagination.page <= 0} onClick={() => onPage(pagination.page - 1)} className="rounded-lg border bg-white px-3 py-1.5 font-semibold disabled:opacity-40">Anterior</button><button type="button" disabled={loading || pagination.page + 1 >= pagination.pages} onClick={() => onPage(pagination.page + 1)} className="rounded-lg border bg-white px-3 py-1.5 font-semibold disabled:opacity-40">Siguiente</button></div>
   </div>;
 }
@@ -393,6 +393,7 @@ export function AccountsActivitiesView() {
               <tr><th /><>{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => { setFilters((current) => ({ ...current, [column.key]: value })); setPage(0); }} />)}</></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {loading && accounts.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-6 text-center font-semibold text-slate-500">Cargando cuentas desde Expertis…</td></tr>}
               {!loading && accounts.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
               {accounts.map((account) => (
                 <tr key={account.companyId} className="group hover:bg-slate-50">
@@ -490,6 +491,7 @@ export function OpportunitiesView() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500"><tr><th className="px-4 py-3">Expediente</th>{columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}</tr><tr><th />{columns.map((column) => <FilterCell key={column.key} label={column.label} value={filters[column.key] || ''} onChange={(value) => { setFilters((current) => ({ ...current, [column.key]: value })); setPage(0); }} />)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
+              {loading && rows.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-6 text-center font-semibold text-slate-500">Cargando oportunidades desde Expertis…</td></tr>}
               {!loading && rows.length === 0 && <tr><td colSpan={columns.length + 1} className="px-4 py-5 text-slate-500">No hay resultados para estos filtros.</td></tr>}
               {rows.map((row) => (
                 <tr key={row.opportunityId} className="hover:bg-slate-50">
