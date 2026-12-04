@@ -456,23 +456,36 @@ biRouter.get('/commercial/accounts', async (req, res) => {
   try {
     const params = commercialParams(req, ['businessName', 'customerCode', 'city', 'createdAt', 'activity']);
     const rows = await biQuery(`
-      WITH accounts AS (
+      WITH activityCounts AS (
+        SELECT IDEmpresa, COUNT(*) AS activities
+        FROM tbEmpresaActividad
+        GROUP BY IDEmpresa
+      ),
+      opportunityCounts AS (
+        SELECT IDEmpresa, COUNT(*) AS opportunities
+        FROM tbEmpresaOportunidad
+        GROUP BY IDEmpresa
+      ),
+      firstCustomer AS (
+        SELECT IDEmpresa, MIN(IDCliente) AS customerCode
+        FROM tbMaestroCliente
+        WHERE IDEmpresa IS NOT NULL
+        GROUP BY IDEmpresa
+      ),
+      accounts AS (
         SELECT
           e.IDEmpresa AS companyId,
           e.RazonSocial AS businessName,
           e.Poblacion AS city,
           e.FechaAlta AS createdAt,
-          customer.IDCliente AS customerCode,
-          (SELECT COUNT(*) FROM tbEmpresaActividad a WHERE a.IDEmpresa = e.IDEmpresa) AS activities,
-          (SELECT COUNT(*) FROM tbEmpresaOportunidad o WHERE o.IDEmpresa = e.IDEmpresa) AS opportunities
+          customer.customerCode,
+          ISNULL(activityCounts.activities, 0) AS activities,
+          ISNULL(opportunityCounts.opportunities, 0) AS opportunities
         FROM tbMaestroEmpresa e
-        OUTER APPLY (
-          SELECT TOP (1) c.IDCliente
-          FROM tbMaestroCliente c
-          WHERE c.IDEmpresa = e.IDEmpresa
-          ORDER BY c.IDCliente
-        ) customer
-        WHERE (@search = '' OR e.IDEmpresa LIKE @searchLike OR e.RazonSocial LIKE @searchLike OR e.Poblacion LIKE @searchLike OR customer.IDCliente LIKE @searchLike)
+        LEFT JOIN firstCustomer customer ON customer.IDEmpresa = e.IDEmpresa
+        LEFT JOIN activityCounts ON activityCounts.IDEmpresa = e.IDEmpresa
+        LEFT JOIN opportunityCounts ON opportunityCounts.IDEmpresa = e.IDEmpresa
+        WHERE (@search = '' OR e.IDEmpresa LIKE @searchLike OR e.RazonSocial LIKE @searchLike OR e.Poblacion LIKE @searchLike OR customer.customerCode LIKE @searchLike)
       )
       SELECT *, COUNT(*) OVER() AS totalRows
       FROM accounts
