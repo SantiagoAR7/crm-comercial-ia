@@ -42,8 +42,10 @@ portalLoginRouter.post('/', raw({ type: 'application/json', limit: '4kb' }), (re
   const previous = attempts.get(key);
   const attempt = previous?.until > now ? previous : { count: 0, until: now + 600000 };
   if (attempt.count >= 8) return res.sendStatus(429);
+  const store = recoveryStore();
+  const primaryUsername = profile ? store.get(profile.primary)?.username || key : key;
   const ok = global ? globalPassword(password)
-    : verifyCredentials(key, password, profile.primary)
+    : verifyCredentials(primaryUsername, password, profile.primary)
       || (key === 'info' && verifyCredentials('info@davofrio.com',password,profile.primary));
   if (!ok) {
     attempt.count++;
@@ -53,7 +55,6 @@ portalLoginRouter.post('/', raw({ type: 'application/json', limit: '4kb' }), (re
   attempts.delete(key);
   const modules = global ? globalModules : profile.modules;
   // Each legacy API validates the username and version of its own account.
-  const store = recoveryStore();
   const tokens = Object.fromEntries(modules.filter(scope => backendScopes.has(scope)).map(scope => {
     const moduleAccount = store.get(scope);
     return [scope, createSessionToken(moduleAccount?.username || key, scope)];
