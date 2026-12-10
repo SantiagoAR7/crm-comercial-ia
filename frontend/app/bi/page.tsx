@@ -15,6 +15,7 @@ import {
   LogOut,
   Menu,
   PackageSearch,
+  ClipboardCopy,
   ReceiptText,
   RefreshCw,
   TrendingUp,
@@ -26,6 +27,17 @@ import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
 
 // Fail closed: la navegación se compila únicamente cuando el desarrollador la habilita.
 const commercialEnabled = process.env.NEXT_PUBLIC_BI_COMMERCIAL_ENABLED === 'true';
+type BiView = 'overview' | 'accounts' | 'opportunities' | 'accounting-600';
+
+const accountingAccounts = [
+  { code: '600.1', label: 'Correctivo Mango', use: 'Material y compras para trabajos correctivos de Mango.', example: '600.1 - [referencia correspondiente]' },
+  { code: '600.2', label: 'Instalaciones Mango', use: 'Material destinado a instalaciones de Mango.', example: '600.2 - [referencia correspondiente]' },
+  { code: '600.3', label: 'Preventivos Mango', use: 'Material y compras para mantenimientos preventivos de Mango.', example: '600.3 - [referencia correspondiente]' },
+  { code: '600.4', label: 'Ingeniería (I+D, Techinit)', use: 'Compras y trabajos asociados a Ingeniería, I+D o Techinit.', example: '600.4 - [referencia correspondiente]' },
+  { code: '600.5', label: 'Instalaciones', use: 'Material para instalaciones de clientes distintos de Mango.', example: '600.5 - INT26-XXXX' },
+  { code: '600.6', label: 'Postventa', use: 'Repuestos o compras para una OT fuera de garantía.', example: '600.6 - OT26-XXXX' },
+  { code: '600.7', label: 'Repuestos', use: 'Pedido general de repuestos a proveedor.', example: '600.7 - PC26-XXXX' },
+];
 
 type MetricFormat = 'currency' | 'number' | 'percent';
 type ModuleMetric = { label: string; value: number; format: MetricFormat };
@@ -193,6 +205,59 @@ function ModulePanel({ module }: { module: BiModule }) {
   );
 }
 
+function AccountingAccountsView() {
+  const [account, setAccount] = useState(accountingAccounts[0].code);
+  const [reference, setReference] = useState('');
+  const [copied, setCopied] = useState(false);
+  const selected = accountingAccounts.find((item) => item.code === account) || accountingAccounts[0];
+  const formattedReference = `${selected.code} - ${reference.trim() || '[referencia]'}`;
+
+  async function copyReference() {
+    if (!reference.trim()) return;
+    await navigator.clipboard.writeText(formattedReference);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  }
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-xl border border-sky-200 bg-sky-50 p-5 text-sm leading-6 text-sky-950">
+        <p className="font-bold">Regla para pedidos a proveedores</p>
+        <p className="mt-1">Indica siempre el código contable y la referencia del pedido, instalación u OT. Solicita al proveedor que ambos datos aparezcan también en el albarán y en la factura.</p>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="bg-[#082b5b] text-white"><tr><th className="px-4 py-3">Cuenta</th><th className="px-4 py-3">Clasificación</th><th className="px-4 py-3">Cuándo utilizarla</th><th className="px-4 py-3">Ejemplo</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {accountingAccounts.map((item) => <tr key={item.code} className="hover:bg-slate-50"><td className="whitespace-nowrap px-4 py-3 font-extrabold text-[#082b5b]">{item.code}</td><td className="px-4 py-3 font-semibold">{item.label}</td><td className="px-4 py-3 text-slate-600">{item.use}</td><td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-slate-700">{item.example}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-bold">Preparar referencia para el proveedor</h2>
+        <p className="mt-1 text-sm text-slate-500">Selecciona la cuenta e introduce el número real del pedido, instalación u OT.</p>
+        <div className="mt-4 grid gap-3 lg:grid-cols-[16rem_1fr_auto]">
+          <select value={account} onChange={(event) => setAccount(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold outline-none focus:border-sky-600">
+            {accountingAccounts.map((item) => <option key={item.code} value={item.code}>{item.code} - {item.label}</option>)}
+          </select>
+          <input value={reference} onChange={(event) => setReference(event.target.value.toUpperCase())} placeholder="Ej.: PC26-1234, OT26-1234 o INT26-1234" className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-sky-600" />
+          <button type="button" onClick={copyReference} disabled={!reference.trim()} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#082b5b] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0b3975] disabled:opacity-40"><ClipboardCopy size={17} />{copied ? 'Copiado' : 'Copiar'}</button>
+        </div>
+        <div className="mt-4 rounded-lg bg-slate-950 px-4 py-3 font-mono text-sm font-bold text-white">{formattedReference}</div>
+      </section>
+
+      <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950">
+        <p className="font-bold">Diferencia clave entre 600.6 y 600.7</p>
+        <p className="mt-1"><b>Repuesto general:</b> 600.7 con referencia PC. <b>Repuesto para una OT fuera de garantía:</b> 600.6 con la OT correspondiente.</p>
+      </section>
+    </div>
+  );
+}
+
 function TrendBlock({ rows }: { rows: Overview['charts']['monthlyRevenue'] }) {
   const max = Math.max(...rows.map((row) => row.taxableRevenue), 1);
 
@@ -268,7 +333,7 @@ export default function BiPage() {
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState(String(currentYear));
   const [month, setMonth] = useState('');
-  const [view, setView] = useState<'overview' | 'accounts' | 'opportunities'>('overview');
+  const [view, setView] = useState<BiView>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
 
   const loadOverview = useCallback(async () => {
@@ -322,7 +387,7 @@ export default function BiPage() {
     { label: 'Alertas stock', value: overview.cards.stockAlerts, detail: 'Sin stock o bajo mínimo', icon: <Activity size={18} />, tone: 'rose' as const },
   ], [overview]);
 
-  function selectView(next: 'overview' | 'accounts' | 'opportunities') {
+  function selectView(next: BiView) {
     setView(next);
     setMenuOpen(false);
   }
@@ -349,6 +414,13 @@ export default function BiPage() {
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Información contable</p>
             <button type="button" onClick={() => selectView('overview')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'overview' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
               <BarChart3 size={18} /> Resumen ejecutivo
+            </button>
+          </section>
+
+          <section>
+            <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Compras y cuentas</p>
+            <button type="button" onClick={() => selectView('accounting-600')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'accounting-600' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+              <ReceiptText size={18} /> Cuentas contables 600
             </button>
           </section>
 
@@ -540,6 +612,17 @@ export default function BiPage() {
               <p className="mt-2 text-sm text-slate-600">Abre el expediente para consultar la oferta vinculada, sus observaciones y las actividades de la cuenta CRM.</p>
             </div>
             <OpportunitiesView />
+          </>
+        )}
+
+        {view === 'accounting-600' && (
+          <>
+            <div className="mb-6">
+              <p className="text-sm font-semibold text-slate-500">Guía de compras</p>
+              <h1 className="mt-1 text-3xl font-bold">Cuentas contables 600</h1>
+              <p className="mt-2 text-sm text-slate-600">Consulta qué cuenta corresponde y prepara la referencia que debe figurar en el pedido, el albarán y la factura.</p>
+            </div>
+            <AccountingAccountsView />
           </>
         )}
 
