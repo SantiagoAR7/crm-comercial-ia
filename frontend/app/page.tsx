@@ -1,10 +1,12 @@
+import { redirect } from 'next/navigation';
 import { loginPortal } from './portal/actions';
 import { destinations, portalIdentity } from './portal/session';
 import Image from 'next/image';
 import Link from 'next/link';
-import { BarChart3, BriefcaseBusiness, ClipboardCheck, FileCheck2, Network, Search, Workflow, Wrench } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, CalendarDays, ClipboardCheck, FileCheck2, Network, Search, Workflow, Wrench } from 'lucide-react';
 
 const modules = [
+  {href:'/heiwa',title:'HEIWA',description:'Asistencias, puestas en marcha, activos y documentación.',icon:ClipboardCheck,accent:'from-teal-600 to-blue-950',badge:'Posventa'},
   {
     href: '/crm',
     title: 'Campañas de mantenimiento',
@@ -36,6 +38,14 @@ const modules = [
     icon: BarChart3,
     accent: 'from-indigo-500 to-violet-800',
     badge: 'Analítica',
+  },
+  {
+    href: '/planificacion',
+    title: 'Planificación',
+    description: 'Planner, avisos técnicos e instalaciones en tableros operativos.',
+    icon: CalendarDays,
+    accent: 'from-blue-600 to-cyan-800',
+    badge: 'Operaciones',
   },
   {
     href: '/facturas',
@@ -121,7 +131,11 @@ export default async function ModulesPage({ searchParams }: { searchParams: Prom
       </section>
     </div>
   </main>;
-  const allowed = new Set<string>(identity.modules.map(module => destinations[module]));
+  const effectiveModules = identity.username.toLowerCase() === 'adrian' && identity.modules.includes('prospecting') && !identity.modules.includes('planning')
+    ? [...identity.modules, 'planning' as const]
+    : identity.modules;
+  if (effectiveModules.length === 1) redirect(destinations[effectiveModules[0]] + (effectiveModules[0] === 'service' ? '?vista=' + (identity.technician ? 'ordenes' : 'panel') : ''));
+  const allowed = new Set<string>(effectiveModules.map(module => destinations[module]));
   return (
     <main className="relative min-h-screen overflow-hidden bg-[#eef3f9] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
       <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-blue-200/60 blur-3xl" />

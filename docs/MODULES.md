@@ -26,14 +26,22 @@ Plataforma modular para centralizar el CRM comercial, la prospección, el contro
 | Módulo | Ruta | Acceso |
 | --- | --- | --- |
 | Portal | `/` | Sesión corporativa; presenta únicamente los módulos autorizados |
-| CRM | `/crm` | Sesión CRM mediante `/login` |
-| Prospección IA | `/prospeccion` | Sesión independiente mediante `/prospeccion-login` |
-| Redes sociales | `/redes` | Sesión independiente mediante `/redes/login` |
-| Business Intelligence | `/bi` | Sesión independiente mediante `/bi-login` |
-| Gestión documental | `/facturas` | Sesión independiente mediante `/facturas/login` |
-| OT automáticas | `/ot-auto` | Sesión independiente mediante `/ot-auto/login` |
-| Servicio técnico | `/servicio-tecnico` | Sesión propia para administración y técnicos |
-| Gestión de estados | `/gestion-estados` | Sesión independiente mediante `/gestion-estados/login` |
+| CRM | `/crm` | Portal corporativo |
+| Prospección IA | `/prospeccion` | Portal corporativo |
+| Redes sociales | `/redes` | Portal corporativo |
+| Business Intelligence | `/bi` | Portal corporativo |
+| Gestión documental | `/facturas` | Portal corporativo |
+| OT automáticas | `/ot-auto` | Portal corporativo |
+| Servicio técnico | `/servicio-tecnico` | Portal corporativo |
+| Gestión de estados | `/gestion-estados` | Portal corporativo |
+| Planificación | `/planificacion` | Portal corporativo |
+| HEIWA | `/heiwa` | Portal corporativo |
+
+### Seguimiento HEIWA
+
+El panel de consulta separa las asistencias, las puestas en marcha y las solicitudes pendientes. Consulta Expertis cada minuto mientras la pestaña está visible. Si falla la consulta, identifica la copia local. Las referencias con OT o PM desde 2027 tienen prioridad sobre el tipo interno. La numeración corresponde al ERP.
+
+La recepción privada de PDF requiere n8n, una conexión de correo autorizada y el lector externo. El portal comprueba el documento, las series y la ubicación. Registrar una solicitud pendiente no crea un activo ni una orden en Expertis.
 
 Las rutas internas del CRM incluyen instalaciones, contactos, campañas, oportunidades, IA Comercial y configuración.
 
@@ -96,7 +104,7 @@ Ninguna llamada se realiza sin aprobación humana previa.
 
 El BI utiliza una sesión independiente del CRM:
 
-- Entrada: `/bi-login`
+- Entrada desde el portal corporativo en `/`
 - Panel: `/bi`
 - Cookie segura: `bi_session`
 

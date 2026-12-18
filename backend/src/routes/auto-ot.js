@@ -9,19 +9,8 @@ const cookie = 'auto_ot_session', access = 'auto-ot';
 export const autoOtAuthRouter = Router(), autoOtRouter = Router(), autoOtIntegrationRouter = Router();
 const attempts = new Map();
 autoOtAuthRouter.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-autoOtAuthRouter.post('/login', (req, res) => {
-  const now = Date.now(), key = req.ip || 'unknown', previous = attempts.get(key);
-  const entry = previous?.until > now ? previous : { count: 0, until: now + 900000 };
-  if (entry.count >= 5) return res.status(429).json({ error: 'Demasiados intentos. Inténtalo más tarde.' });
-  const username = String(req.body?.username || '').trim().toLowerCase();
-  if (!verifyCredentials(username, req.body?.password, access)) {
-    entry.count++; attempts.set(key, entry);
-    return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
-  }
-  attempts.delete(key);
-  res.setHeader('Set-Cookie', sessionCookie(createSessionToken(username, access), cookie));
-  return res.json({ data: { username } });
-});
+autoOtAuthRouter.post('/login',(_req,res)=>res.status(410).json({error:'Usa el acceso único del portal.',loginUrl:'/'}));
+
 autoOtAuthRouter.get('/session', (req, res) => {
   const session = getSession(req, cookie, access);
   return session ? res.json({ data: { username: session.email } }) : res.status(401).json({ error: 'Inicia sesión en OT creadas automáticamente.' });

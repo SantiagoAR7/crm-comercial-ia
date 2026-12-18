@@ -1,4 +1,5 @@
 'use client';
+import {ModuleMenu} from '@/components/module-menu';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
@@ -109,16 +110,10 @@ export default function AutoOtPage() {
   async function logout() { await api('/auth/logout', { method: 'POST' }); window.location.replace('/ot-auto/login'); }
   const chooseKind = (next: string) => { setView('orders'); setKind(next); setPage(0); setMenu(false); };
   const nav = [{ key: 'all', label: 'Todas las OT', count: result.summary.total, icon: ClipboardCheck }, { key: 'production', label: 'OT reales', count: result.summary.production, icon: CheckCircle2 }, { key: 'test', label: 'Pruebas', count: result.summary.test, icon: FlaskConical }];
-  return <main className="min-h-screen bg-[#f3f6fa] lg:pl-64">
-    {menu && <button aria-label="Cerrar menú" onClick={() => setMenu(false)} className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" />}
-    <aside className={[(menu ? 'flex' : 'hidden'), 'fixed inset-y-0 left-0 z-40 w-64 flex-col bg-[linear-gradient(165deg,#071d3a_0%,#0b3261_100%)] px-5 py-7 text-white lg:flex'].join(' ')} aria-label="Menú de OT automáticas">
-      <Link href="/" className="flex items-center gap-3"><span className="rounded-xl bg-white p-1.5"><Image src="/icon.png" alt="Davofrío" width={38} height={38} priority /></span><span><span className="block text-lg font-extrabold tracking-wide">DAVOFRÍO</span><span className="text-[11px] font-semibold uppercase tracking-widest text-blue-200">OT automáticas</span></span></Link>
-      <p className="mb-3 mt-12 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-blue-300">Seguimiento de automatización</p>
+  return <main className="min-h-screen bg-[#f3f6fa] lg:pl-72">
+    <ModuleMenu title="Avisos y OT automáticas" user={username}>
       <nav className="space-y-2"><button onClick={()=>{setView('received');setMenu(false);}} aria-pressed={view==='received'} className={'flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold '+(view==='received'?'bg-white text-[#082b5b]':'text-blue-100 hover:bg-white/10')}><Mail size={18}/>Avisos recibidos</button>{nav.map(({ key, label, count, icon: Icon }) => <button key={key} onClick={() => chooseKind(key)} aria-pressed={view==='orders' && kind === key} className={['flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition', view==='orders' && kind === key ? 'bg-white text-[#082b5b] shadow-lg' : 'text-blue-100 hover:bg-white/10'].join(' ')}><Icon size={18} /><span className="flex-1">{label}</span><span className={['rounded-md px-2 py-0.5 text-xs', view==='orders' && kind === key ? 'bg-blue-50' : 'bg-white/10'].join(' ')}>{count}</span></button>)}</nav>
-      <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4"><ShieldCheck size={20} className="text-cyan-200" /><p className="mt-3 text-xs font-bold text-white">Del correo a Expertis</p><p className="mt-2 text-xs leading-5 text-blue-200">Consulta la recepción de avisos, su estado y las OT confirmadas.</p></div>
-      <div className="mt-auto border-t border-white/10 pt-5"><Link href="/" className="flex items-center gap-2 px-2 py-2 text-xs font-semibold text-blue-100 hover:text-white"><ArrowLeft size={14} />Portal corporativo</Link><p className="my-3 truncate px-2 text-xs text-blue-200">{username}</p><button onClick={logout} className="flex w-full items-center gap-2 rounded-xl border border-white/15 px-3 py-2.5 text-xs font-bold hover:bg-white/10"><LogOut size={15} />Cerrar sesión</button></div>
-    </aside>
-    <div className="border-b border-slate-200 bg-white px-5 py-4 lg:hidden"><div className="flex items-center justify-between"><p className="font-extrabold text-[#082b5b]">DAVOFRÍO · OT automáticas</p><button aria-label="Abrir menú" onClick={() => setMenu(true)} className="rounded-lg border p-2"><Menu size={19} /></button></div></div>
+    </ModuleMenu>
     <div className="mx-auto max-w-[1520px] p-5 sm:p-8 xl:p-10">
       <header className="flex flex-wrap items-start justify-between gap-5"><div><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-blue-700">Postventa · Automatización</p><h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[#082b5b] sm:text-4xl">Avisos y OT automáticas</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500">Los correos recibidos, los datos extraídos y el resultado de cada aviso, en un mismo lugar.</p></div><button onClick={() => {setRefresh(r=>r+1);load();}} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#082b5b] shadow-sm hover:bg-blue-50 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} />Actualizar</button></header>
       <section aria-label="Resumen de órdenes" className="my-7 grid grid-cols-2 gap-3 xl:grid-cols-4">{[

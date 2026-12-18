@@ -14,7 +14,8 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "mssql": "^12.7.4"
+    "mssql": "^12.7.4",
+    "sharp": "^0.35.6"
   },
   "overrides": {
     "@azure/msal-node": "^7.1.1"

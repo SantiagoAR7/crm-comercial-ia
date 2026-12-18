@@ -1,0 +1,22 @@
+.sat-office :is(a,button,summary,.underline,.hover\:underline){text-decoration:none!important}
+.sat-office main :is(a,button,summary){transition:background-color .15s,color .15s;cursor:pointer}
+.sat-office main .underline{display:inline-flex;align-items:center;padding:.3rem .6rem;border-radius:.55rem;background:#edf4ff;color:#164b99;font-weight:600}
+.sat-office main .underline:hover{background:#dbeafe}
+.sat-office main :is(a,button,summary):focus-visible{outline:3px solid #38bdf8;outline-offset:2px}
+.sat-office main :is(input,select,textarea){max-width:100%;border-color:#dbe3ee}
+.sat-office main .bg-white.rounded-2xl,.daily-card{box-shadow:0 3px 15px #12336008;border:none}
+.daily-card{background:white;border-radius:18px;padding:clamp(14px,2vw,24px);min-width:0}
+.daily-card h3{font-weight:700;color:#102f59}
+.daily-card label{display:grid;gap:5px;color:#425671;font-weight:600;font-size:13px;min-width:0}
+.daily-card :is(input,select){min-width:0;background:#f4f7fb;border:none;padding:11px;border-radius:10px;color:#132e50;font-size:14px}
+.daily-card form>button{background:#104897;color:#fff;padding:11px 20px;border-radius:10px;font-weight:600;font-size:14px}
+.daily-card form>button:hover{background:#082b5b}
+.daily-row{display:grid;grid-template-columns:1fr;gap:10px;padding:16px;border-radius:14px;align-items:center;font-size:14px;overflow-wrap:anywhere}
+.daily-row:nth-child(even){background:#f5f8fc}
+.daily-row:hover{background:#eef5ff}
+.daily-row small{display:block;color:#52647c;font-size:13px;margin-top:4px}
+@media(min-width:1150px){.daily-row{grid-template-columns:145px 1.55fr 1fr 1fr;gap:18px}}
+.daily-row.daily-head{display:none;background:#e5eefb;color:#173863;font-size:13px;font-weight:700;padding-block:12px}
+.daily-label{display:block;flex-basis:100%;margin-bottom:3px;color:#455f83;font-size:12px;font-weight:700}
+@media(min-width:1150px){.daily-row.daily-head{display:grid}.daily-label{display:none}}
+@media(max-width:1149px){.daily-row.daily-head{display:grid;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}}

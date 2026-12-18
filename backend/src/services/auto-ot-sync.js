@@ -1,3 +1,4 @@
+import { reconcileHitachi } from './auto-ot-reconcile.js';
 import { biQuery, isBiSqlConfigured } from './bi-sql.js';
 import { recordInbox, inboxFromExecution } from './auto-ot-inbox.js';
 import { recordAutoOts } from './auto-ot-store.js';
@@ -63,7 +64,7 @@ export async function syncAutoOts() {
     state.lastSyncAt = new Date().toISOString();
     state.error = null;
     if (sqlCounter++ % 10 === 0) {
-      try { await importSqlHistory(); state.sqlError = null; }
+      try { await reconcileHitachi(); await importSqlHistory(); state.sqlError = null; }
       catch { state.sqlError = 'No se pudo actualizar la verificación histórica de Expertis.'; }
     }
   } catch (error) {

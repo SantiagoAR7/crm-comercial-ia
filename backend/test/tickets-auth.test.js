@@ -17,7 +17,7 @@ test('ticket credentials never fall back to CRM and sessions cannot cross module
  assert.equal(getSession({headers:{cookie:`crm_session=${tickets}`}}),null);
  assert.equal(getSession({headers:{cookie:`tickets_session=${tickets}`}},'tickets_session','tickets').access,'tickets');
 });
-test('login and logout issue only the tickets cookie; CRM session cannot access the tickets API',async()=>{
+test('legacy login is retired; portal-issued tickets sessions remain isolated and can log out',async()=>{
  const app=express();app.use(express.json());app.use('/auth',ticketsAuthRouter);
  app.get('/tickets',requireTicketsAuth,(_req,res)=>res.json({ok:true}));
  app.get('/crm',requireAuth,(_req,res)=>res.json({ok:true}));
@@ -27,8 +27,8 @@ test('login and logout issue only the tickets cookie; CRM session cannot access 
   const crm=createSessionToken('facturas','crm');
   assert.equal((await fetch(`${root}/tickets`,{headers:{cookie:`crm_session=${crm}`}})).status,401);
   const login=await fetch(`${root}/auth/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'facturas',password:'test-password'})});
-  assert.equal(login.status,200);
-  const cookie=login.headers.get('set-cookie');assert.match(cookie,/^tickets_session=/);assert.doesNotMatch(cookie,/crm_session=/);
+  assert.equal(login.status,410);assert.equal(login.headers.get('set-cookie'),null);
+  const cookie='tickets_session='+createSessionToken('facturas','tickets');
   assert.equal((await fetch(`${root}/tickets`,{headers:{cookie:cookie.split(';')[0]}})).status,200);
   assert.equal((await fetch(`${root}/crm`,{headers:{cookie:cookie.split(';')[0]}})).status,401);
   const logout=await fetch(`${root}/auth/logout`,{method:'POST'});assert.match(logout.headers.get('set-cookie'),/^tickets_session=.*Max-Age=0$/);

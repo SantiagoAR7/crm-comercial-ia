@@ -1,7 +1,7 @@
 import { monthBounds, currentMonth, previousMonth, backupManifest, backupPart } from '../services/ticket-history.js';
 import { advanceArchive } from '../services/ticket-delivery.js';
 import { Router } from 'express';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ticketDb, dbResult } from '../services/ticket-supabase.js';
 import { validateReview, decodeImage, technicians } from '../services/ticket-validation.js';
 
@@ -109,6 +109,38 @@ ticketsRouter.post('/:id/liquidated',handle(async(req,res)=>{
   if(!Number.isInteger(req.body?.version))throw new Error('Versión inválida.');
   const data=dbResult(await ticketDb().rpc('mark_ticket_liquidated',{p_id:validId(req.params.id),p_version:req.body.version,p_actor:req.ticketsUser.email}));
   res.json({data});
+}));
+
+ticketsRouter.post('/manual', handle(async (req, res) => {
+  const b = req.body || {};
+  if (!technicians.includes(b.technician)) throw new Error('Técnico inválido.');
+  let bytes;
+  try { bytes = decodeImage(b.image_base64, b.mime_type); } catch (error) { return res.status(400).json({ error: error.message }); }
+  const db = ticketDb();
+  const id = randomUUID();
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const extension = b.mime_type === 'image/png' ? 'png' : 'jpg';
+  const path = `manual/${b.technician.replace(/\s+/g, '-').toLowerCase()}/${id}.${extension}`;
+  const upload = await db.storage.from('ticket-evidence').upload(path, bytes, { contentType: b.mime_type, upsert: false });
+  if (upload.error) {
+    const error = new Error('No se pudo guardar la foto del ticket.'); error.status = 503; throw error;
+  }
+  const insert = await db.from('ticket_submissions').insert({
+    bot_id: 'manual',
+    chat_id: `manual-${b.technician}`,
+    message_id: id,
+    bot_alias: 'Carga manual',
+    technician: b.technician,
+    file_id: `manual-${id}`,
+    file_unique_id: hash,
+    storage_path: path,
+    sha256: hash,
+    mime_type: b.mime_type,
+    source_received_at: new Date().toISOString(),
+    proposed_data: { technician: b.technician, currency: 'EUR', document_type: 'TICKET' },
+    ocr_error: 'Carga manual desde Gestión documental. Revisa los datos con la foto original.',
+  }).select('id,technician,bot_alias,status,paid_at,paid_by,liquidated_at,liquidated_by,received_at,reviewed_at,reviewed_by,rejection_reason,reviewed_data,proposed_data,version,is_test').single();
+  res.status(201).json({ data: dbResult(insert) });
 }));
 
 ticketIntegrationRouter.post('/intake', handle(async (req, res) => {

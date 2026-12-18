@@ -64,9 +64,9 @@ export async function ServiceBillingQueue({ page }: { page?: string }) {
     stage: 'eq.3', select: 'id,customer:record->>customer,billingReview:record->billingReview',
     order: 'created_at.desc,id.desc', offset: String(index * size), limit: String(size + 1),
   });
-  const href = base + '?vista=facturacion';
+  const href = base + '?vista=facturacion&lista=partes';
   return <section className="space-y-4 rounded-xl bg-white p-5">
-    <h2 className="text-xl font-bold">Por facturar</h2>
+    <h2 className="text-xl font-bold">Partes cerrados del CRM</h2>
     {rows.length ? <ul className="divide-y">
       {rows.slice(0, size).map(notice => <li key={notice.id} className="flex flex-wrap justify-between gap-2 py-3">
         <Link className="font-semibold text-blue-900 underline" href={base + '?aviso=' + notice.id + '#facturacion'}>{notice.customer}</Link>

@@ -1,5 +1,6 @@
 'use server';
 
+import { checkLogin } from '../heiwa/store';
 import { createHmac } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -9,15 +10,20 @@ import { duration, sign, cookieName, serviceCookieName } from '../gestion-estado
 
 const moduleCookies: Partial<Record<PortalModule,string>> = {
   crm: 'crm_session', social: 'social_session', prospecting: 'prospecting_session',
-  bi: 'bi_session', tickets: 'tickets_session', 'auto-ot': 'auto_ot_session',
+  planning: 'prospecting_session', bi: 'bi_session', tickets: 'tickets_session', 'auto-ot': 'auto_ot_session',
 };
 
 const cookieSettings = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge: duration };
 
+function clearCookie(jar: Awaited<ReturnType<typeof cookies>>, name: string, path = '/') {
+  // Match the host-only login cookie. Next keeps only the last write per name.
+  jar.set(name, '', { ...cookieSettings, path, maxAge: 0 });
+}
+
 function clearSessions(jar: Awaited<ReturnType<typeof cookies>>) {
-  for (const name of [portalCookie, ...Object.values(moduleCookies)]) jar.set(name, '', { ...cookieSettings, path: '/', maxAge: 0 });
-  jar.set(cookieName, '', { ...cookieSettings, path: '/gestion-estados', maxAge: 0 });
-  jar.set(serviceCookieName, '', { ...cookieSettings, path: '/servicio-tecnico', maxAge: 0 });
+  for (const name of [portalCookie, ...Object.values(moduleCookies)]) clearCookie(jar, name);
+  clearCookie(jar, cookieName, '/gestion-estados');
+  clearCookie(jar, serviceCookieName, '/servicio-tecnico');
 }
 
 export async function logoutPortal() {
@@ -32,6 +38,13 @@ export async function loginPortal(form: FormData) {
   const username = raw.trim().toLowerCase();
   const jar = await cookies();
   const expires = Date.now() + duration * 1000;
+  if(process.env.HEIWA_USERNAME && username===process.env.HEIWA_USERNAME.toLowerCase()){
+    if(!await checkLogin(password)) redirect('/?error=1');
+    const token=portalToken({username:process.env.HEIWA_USERNAME,modules:['heiwa'],expires});
+    clearSessions(jar);
+    jar.set(portalCookie,token,{...cookieSettings,path:'/'});
+    redirect('/heiwa');
+  }
   const account = findServiceAccount(username);
   if (account) {
     if (!await authenticateServiceAccount(account,password)) redirect('/?error=1');
@@ -56,6 +69,7 @@ export async function loginPortal(form: FormData) {
   if (!response || response.status >= 500) redirect('/?error=config');
   if (!response.ok) redirect('/?error=1');
   const result: Omit<PortalIdentity,'expires'> & { tokens: Partial<Record<PortalModule,string>>; workflowVersion?: string } = await response.json();
+  if(result.global && !result.modules.includes('heiwa')) result.modules.push('heiwa');
   const identity = { username: result.username, modules: result.modules, global: result.global, expires };
   const portal = portalToken(identity);
   const workflow = result.workflowVersion && sign(expires + ':' + result.workflowVersion);
@@ -63,7 +77,7 @@ export async function loginPortal(form: FormData) {
   clearSessions(jar);
   for (const scope of result.modules) {
     const cookie = moduleCookies[scope];
-    const token = result.tokens[scope];
+    const token = result.tokens[scope] || (scope === 'planning' ? result.tokens.prospecting : undefined);
     if (cookie && token) jar.set(cookie,token,{...cookieSettings,path:'/'});
   }
   if (workflow) jar.set(cookieName,`${expires}.${result.workflowVersion}.${workflow}`,{...cookieSettings,path:'/gestion-estados'});

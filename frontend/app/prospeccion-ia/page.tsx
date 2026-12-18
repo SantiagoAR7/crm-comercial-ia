@@ -1,20 +1,27 @@
 'use client';
+import {logoutPortal} from '@/app/portal/actions';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
+  Bell,
   CalendarDays,
   CheckCircle2,
+  Clock3,
   Copy,
   ClipboardList,
   ExternalLink,
+  House,
   ImageIcon,
   Inbox,
   Lightbulb,
+  LogOut,
   Loader2,
   Mail,
   MessageSquareText,
+  Paperclip,
   Plus,
   RefreshCw,
   Reply,
@@ -23,8 +30,11 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
+  UserCheck,
+  UserPlus,
   Video,
   XCircle,
 } from 'lucide-react';
@@ -217,6 +227,72 @@ type SequenceAction = {
   nextMessageSubject?: string;
 };
 
+type PlannerUser = {
+  id: string;
+  name: string;
+  email: string;
+};
+
+type PlannerTask = {
+  id: string;
+  title: string;
+  bucketId: string;
+  bucketName: string;
+  percentComplete: number;
+  completed: boolean;
+  createdAt: string;
+  assignedAt: string;
+  completedAt: string;
+  dueAt: string;
+  startAt: string;
+  assignedTo: PlannerUser[];
+  createdBy: PlannerUser | null;
+  priority: number | null;
+  stale: boolean;
+  ageDays: number;
+  plannerUrl: string;
+};
+
+type PlannerBucket = {
+  id: string;
+  name: string;
+  orderHint: string;
+};
+
+type PlannerPayload = {
+  configured: boolean;
+  config: {
+    planId: string;
+    planUrl: string;
+    staleDays: number;
+  };
+  buckets: PlannerBucket[];
+  assignableUsers: PlannerUser[];
+  summary: {
+    total: number;
+    open: number;
+    completed: number;
+    stale: number;
+    assigned: number;
+  };
+  tasks: PlannerTask[];
+};
+
+type PlannerTaskDetailPayload = {
+  config: {
+    planId: string;
+    planUrl: string;
+    staleDays: number;
+  };
+  buckets: PlannerBucket[];
+  task: PlannerTask;
+  details: {
+    description: string;
+    checklist: { id: string; title: string; checked: boolean; orderHint: string }[];
+    references: { url: string; alias: string; type: string; previewPriority: string }[];
+  };
+};
+
 type ProspeoForm = {
   jobTitles: string;
   locations: string;
@@ -302,9 +378,106 @@ const workflowSteps = [
   { id: 'search', number: '04', title: 'Búsqueda', description: 'Prospeo controlado.', icon: Search },
   { id: 'communication', number: '05', title: 'Comunicación', description: 'Email, respuestas y panel.', icon: Mail },
   { id: 'prospects', number: '06', title: 'Prospectos', description: 'Mensajes, IA e historial.', icon: Building2 },
+  { id: 'planner', number: '07', title: 'Planner', description: 'Tareas, asignados y recordatorios.', icon: ClipboardList },
+  { id: 'repairParts', number: '08', title: 'Avisos', description: 'Partes técnicos y reparaciones.', icon: CalendarDays },
+  { id: 'installationParts', number: '09', title: 'Instalaciones', description: 'Partes de instaladores.', icon: ClipboardList },
 ];
 
 type WorkspaceTab = typeof workflowSteps[number]['id'];
+type ProspectingWorkspaceMode = 'prospecting' | 'planning';
+
+const sidebarGroups: Array<{
+  id: ProspectingWorkspaceMode;
+  title: string;
+  description: string;
+  items: WorkspaceTab[];
+}> = [
+  {
+    id: 'prospecting',
+    title: 'Prospección',
+    description: 'Estrategia, búsqueda y contactos.',
+    items: ['authority', 'linkedin', 'criteria', 'search', 'communication', 'prospects'],
+  },
+  {
+    id: 'planning',
+    title: 'Planificación',
+    description: 'Planner, avisos e instalaciones.',
+    items: ['planner', 'repairParts', 'installationParts'],
+  },
+];
+
+type ServicePartStatus = 'pendiente' | 'programado' | 'en_ruta' | 'cerrado';
+
+type ServicePart = {
+  id: string;
+  type: 'repair' | 'installation';
+  title: string;
+  client: string;
+  address: string;
+  date: string;
+  start: string;
+  durationHours: number;
+  technicianId: string;
+  priority: 'Normal' | 'Alta' | 'Urgente';
+  status: ServicePartStatus;
+  observations: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+type ServicePartForm = {
+  title: string;
+  client: string;
+  address: string;
+  date: string;
+  start: string;
+  durationHours: number;
+  priority: 'Normal' | 'Alta' | 'Urgente';
+  observations: string;
+};
+
+type ServiceTechnician = {
+  id: string;
+  name: string;
+  role: 'Avisos' | 'Instalaciones' | 'Bandeja';
+};
+
+const provisionalRepairTechnicians: ServiceTechnician[] = [
+  { id: 'pending-repairs', name: 'Por asignar', role: 'Bandeja' },
+  { id: 'postventa-01', name: 'Técnico 01', role: 'Avisos' },
+  { id: 'postventa-02', name: 'Técnico 02', role: 'Avisos' },
+  { id: 'postventa-03', name: 'Técnico 03', role: 'Avisos' },
+  { id: 'postventa-04', name: 'Técnico 04', role: 'Avisos' },
+  { id: 'postventa-05', name: 'Técnico 05', role: 'Avisos' },
+  { id: 'postventa-06', name: 'Técnico 06', role: 'Avisos' },
+  { id: 'postventa-07', name: 'Técnico 07', role: 'Avisos' },
+  { id: 'postventa-08', name: 'Técnico 08', role: 'Avisos' },
+  { id: 'postventa-09', name: 'Técnico 09', role: 'Avisos' },
+  { id: 'postventa-10', name: 'Técnico 10', role: 'Avisos' },
+  { id: 'postventa-11', name: 'Técnico 11', role: 'Avisos' },
+];
+
+const provisionalInstallationTechnicians: ServiceTechnician[] = [
+  { id: 'pending-installations', name: 'Por asignar', role: 'Bandeja' },
+  { id: 'instalaciones-01', name: 'Técnico 01', role: 'Instalaciones' },
+  { id: 'instalaciones-02', name: 'Técnico 02', role: 'Instalaciones' },
+  { id: 'instalaciones-03', name: 'Técnico 03', role: 'Instalaciones' },
+  { id: 'instalaciones-04', name: 'Técnico 04', role: 'Instalaciones' },
+  { id: 'instalaciones-05', name: 'Técnico 05', role: 'Instalaciones' },
+];
+
+const initialServiceParts: ServicePart[] = [];
+
+const emptyServicePartForm: ServicePartForm = {
+  title: '',
+  client: '',
+  address: '',
+  date: localDateKey(new Date()),
+  start: '08:00',
+  durationHours: 1,
+  priority: 'Normal',
+  observations: '',
+};
 
 type LinkedinAccount = { id: string; name: string; role: string; line: string };
 type LinkedinPain = { id: string; label: string; text: string };
@@ -377,10 +550,60 @@ const sampleImport = `Empresa,Web,Contacto,Cargo,Email,Sector,Ciudad,Pais,Tamano
 Acme Industrial,acmeindustrial.com,Ana Lopez,Directora Comercial,ana@acmeindustrial.com,Industria,Alicante,Espana,50-200
 Beta Facility,betafacility.es,Carlos Ruiz,Gerente,carlos@betafacility.es,Servicios,Valencia,Espana,11-50`;
 
-export default function AiProspectingPage() {
+function plannerUserInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const first = parts[0]?.[0] || '';
+  const second = parts.length > 1 ? parts[1]?.[0] || '' : parts[0]?.[1] || '';
+  return `${first}${second}`.toUpperCase();
+}
+
+function plannerUserAvatarClass(userId: string) {
+  const tones = [
+    'bg-slate-200 text-slate-700',
+    'bg-blue-100 text-blue-700',
+    'bg-emerald-100 text-emerald-700',
+    'bg-amber-100 text-amber-700',
+    'bg-violet-100 text-violet-700',
+    'bg-rose-100 text-rose-700',
+  ];
+  const hash = [...userId].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return tones[hash % tones.length];
+}
+
+function localDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function calendarWeekDays(selectedDateKey: string) {
+  const base = new Date(`${selectedDateKey}T12:00:00`);
+  const monday = new Date(base);
+  const day = monday.getDay() || 7;
+  monday.setDate(monday.getDate() - day + 1);
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday);
+    date.setDate(monday.getDate() + index);
+    return {
+      key: localDateKey(date),
+      day: date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', ''),
+      label: date.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' }),
+    };
+  });
+}
+
+export default function AiProspectingPage({
+  initialWorkspaceTab = 'authority',
+  workspaceMode = 'prospecting',
+}: {
+  initialWorkspaceTab?: WorkspaceTab;
+  workspaceMode?: ProspectingWorkspaceMode;
+} = {}) {
   const [lists, setLists] = useState<ProspectingList[]>([]);
   const [selectedListId, setSelectedListId] = useState('');
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<WorkspaceTab>('authority');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<WorkspaceTab>(initialWorkspaceTab);
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [selectedProspectId, setSelectedProspectId] = useState('');
   const [loadingLists, setLoadingLists] = useState(true);
@@ -426,6 +649,27 @@ export default function AiProspectingPage() {
   const [linkedinFormatId, setLinkedinFormatId] = useState('post_corto');
   const [linkedinCount, setLinkedinCount] = useState(6);
   const [linkedinFrequency, setLinkedinFrequency] = useState<Frequency>({});
+  const [planner, setPlanner] = useState<PlannerPayload | null>(null);
+  const [loadingPlanner, setLoadingPlanner] = useState(false);
+  const [notifyingTaskId, setNotifyingTaskId] = useState<string | null>(null);
+  const [draggingPlannerTaskId, setDraggingPlannerTaskId] = useState<string | null>(null);
+  const [movingPlannerTaskId, setMovingPlannerTaskId] = useState<string | null>(null);
+  const [assigningPlannerTaskId, setAssigningPlannerTaskId] = useState<string | null>(null);
+  const [openPlannerAssignTaskId, setOpenPlannerAssignTaskId] = useState<string | null>(null);
+  const [plannerAssignQuery, setPlannerAssignQuery] = useState('');
+  const [plannerAssignPanelPosition, setPlannerAssignPanelPosition] = useState<{ top: number; left: number } | null>(null);
+  const [plannerTaskDetail, setPlannerTaskDetail] = useState<PlannerTaskDetailPayload | null>(null);
+  const [loadingPlannerTaskDetail, setLoadingPlannerTaskDetail] = useState(false);
+  const [plannerDetailTab, setPlannerDetailTab] = useState<'details' | 'attachments'>('details');
+  const [serviceParts, setServiceParts] = useState<ServicePart[]>(initialServiceParts);
+  const [loadingServiceParts, setLoadingServiceParts] = useState(false);
+  const [creatingServicePart, setCreatingServicePart] = useState(false);
+  const [servicePartForm, setServicePartForm] = useState<ServicePartForm>(emptyServicePartForm);
+  const [servicePartModalType, setServicePartModalType] = useState<'repair' | 'installation' | null>(null);
+  const [draggingServicePartId, setDraggingServicePartId] = useState<string | null>(null);
+  const [selectedServicePartId, setSelectedServicePartId] = useState<string | null>(null);
+  const [serviceCalendarDate, setServiceCalendarDate] = useState(() => localDateKey(new Date()));
+  const [serviceCalendarPersonId, setServiceCalendarPersonId] = useState('');
 
   const selectedList = useMemo(
     () => lists.find((list) => list.id === selectedListId) || null,
@@ -620,6 +864,35 @@ export default function AiProspectingPage() {
     }
   }, [linkedinStatusFilter]);
 
+  const loadPlannerTasks = useCallback(async () => {
+    setLoadingPlanner(true);
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks`, { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || body.detail || 'No se pudieron cargar las tareas de Planner.');
+      setPlanner(body.data || null);
+    } catch (error) {
+      setPlanner(null);
+      setMessage(error instanceof Error ? error.message : 'Error desconocido al cargar Planner.');
+    } finally {
+      setLoadingPlanner(false);
+    }
+  }, []);
+
+  const loadServiceParts = useCallback(async () => {
+    setLoadingServiceParts(true);
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/service-parts`, { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || body.detail || 'No se pudieron cargar los partes.');
+      setServiceParts(Array.isArray(body.data) ? body.data : []);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido al cargar partes.');
+    } finally {
+      setLoadingServiceParts(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadLists();
     loadProspeoUsage();
@@ -629,6 +902,14 @@ export default function AiProspectingPage() {
   useEffect(() => {
     loadLinkedinIdeas();
   }, [loadLinkedinIdeas]);
+
+  useEffect(() => {
+    loadPlannerTasks();
+  }, [loadPlannerTasks]);
+
+  useEffect(() => {
+    loadServiceParts();
+  }, [loadServiceParts]);
 
   useEffect(() => {
     if (!selectedLinkedinVertical) return;
@@ -1179,6 +1460,174 @@ export default function AiProspectingPage() {
     }
   }
 
+  async function notifyPlannerTask(task: PlannerTask, kind: 'assignment' | 'reminder') {
+    const recipients = task.assignedTo.map((user) => user.email || user.name).filter(Boolean).join(', ');
+    const confirmed = window.confirm(`${kind === 'reminder' ? 'Enviar recordatorio' : 'Notificar tarea'} a ${recipients || 'los asignados'}?`);
+    if (!confirmed) return;
+
+    setNotifyingTaskId(task.id);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks/${encodeURIComponent(task.id)}/notify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || body.detail || 'No se pudo enviar la notificación.');
+      setMessage(`${kind === 'reminder' ? 'Recordatorio enviado' : 'Notificación enviada'} a ${(body.data?.sent || []).length} asignado(s).`);
+      await loadPlannerTasks();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setNotifyingTaskId(null);
+    }
+  }
+
+  async function movePlannerTask(task: PlannerTask, bucketId: string) {
+    if (!bucketId || task.bucketId === bucketId || movingPlannerTaskId) return;
+    setMovingPlannerTaskId(task.id);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks/${encodeURIComponent(task.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bucketId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || body.error || 'No se pudo mover la tarea.');
+      await loadPlannerTasks();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setMovingPlannerTaskId(null);
+      setDraggingPlannerTaskId(null);
+    }
+  }
+
+  async function assignPlannerTask(task: PlannerTask, userId: string) {
+    if (!userId || task.assignedTo.some((user) => user.id === userId) || assigningPlannerTaskId) return;
+    setAssigningPlannerTaskId(task.id);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks/${encodeURIComponent(task.id)}/assign`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || body.error || 'No se pudo asignar la tarea.');
+      await loadPlannerTasks();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setAssigningPlannerTaskId(null);
+    }
+  }
+
+  async function unassignPlannerTask(task: PlannerTask, userId: string) {
+    if (!userId || assigningPlannerTaskId) return;
+    setAssigningPlannerTaskId(task.id);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks/${encodeURIComponent(task.id)}/unassign`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || body.error || 'No se pudo quitar el responsable.');
+      await loadPlannerTasks();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setAssigningPlannerTaskId(null);
+    }
+  }
+
+  async function openPlannerTaskDetail(task: PlannerTask) {
+    setOpenPlannerAssignTaskId(null);
+    setPlannerAssignPanelPosition(null);
+    setPlannerDetailTab('details');
+    setLoadingPlannerTaskDetail(true);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/planner/tasks/${encodeURIComponent(task.id)}`, { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || body.error || 'No se pudo cargar el detalle de la tarea.');
+      setPlannerTaskDetail(body.data || null);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setLoadingPlannerTaskDetail(false);
+    }
+  }
+
+  function closePlannerAssignPanel() {
+    setOpenPlannerAssignTaskId(null);
+    setPlannerAssignQuery('');
+    setPlannerAssignPanelPosition(null);
+  }
+
+  function openServicePartCreator(type: 'repair' | 'installation') {
+    setServicePartForm({
+      ...emptyServicePartForm,
+      date: serviceCalendarDate,
+    });
+    setServicePartModalType(type);
+  }
+
+  async function createServicePart(event: FormEvent) {
+    event.preventDefault();
+    if (!servicePartModalType || creatingServicePart) return;
+    setCreatingServicePart(true);
+    setMessage('');
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/service-parts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...servicePartForm,
+          type: servicePartModalType,
+          technicianId: servicePartModalType === 'installation' ? 'pending-installations' : 'pending-repairs',
+          status: 'pendiente',
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || body.detail || 'No se pudo crear el parte.');
+      setServiceParts((current) => [body.data, ...current]);
+      setServicePartModalType(null);
+      setServicePartForm(emptyServicePartForm);
+      setMessage('Parte creado. Asígnalo arrastrándolo a la columna del técnico.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    } finally {
+      setCreatingServicePart(false);
+    }
+  }
+
+  async function moveServicePart(partId: string, technicianId: string) {
+    const previous = serviceParts;
+    const nextStatus: ServicePartStatus = technicianId.includes('pending') ? 'pendiente' : 'programado';
+    setServiceParts((current) => current.map((part) => (
+      part.id === partId ? { ...part, technicianId, status: nextStatus } : part
+    )));
+    setDraggingServicePartId(null);
+    try {
+      const response = await fetch(`${apiUrl}/api/prospecting/service-parts/${encodeURIComponent(partId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ technicianId, status: nextStatus }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || body.detail || 'No se pudo mover el parte.');
+      setServiceParts((current) => current.map((part) => part.id === partId ? body.data : part));
+    } catch (error) {
+      setServiceParts(previous);
+      setMessage(error instanceof Error ? error.message : 'Error desconocido.');
+    }
+  }
+
   async function saveOutreach(event: FormEvent) {
     event.preventDefault();
     if (!visibleProspect) return;
@@ -1268,74 +1717,84 @@ export default function AiProspectingPage() {
   }
 
   const activeTab = workflowSteps.find((step) => step.id === activeWorkspaceTab) || workflowSteps[0];
+  const operationalPlannerTabs: WorkspaceTab[] = ['planner', 'repairParts', 'installationParts'];
+  const isOperationalPlannerTab = operationalPlannerTabs.includes(activeWorkspaceTab);
+  const visibleSidebarGroup = sidebarGroups.find((group) => group.id === workspaceMode) || sidebarGroups[0];
+  const visibleWorkflowSteps = workflowSteps.filter((step) => visibleSidebarGroup.items.includes(step.id));
+  const unassignedPlannerTasks = (planner?.tasks || []).filter((task) => !task.assignedTo.length).length;
+  const plannerBuckets = planner?.buckets?.length ? planner.buckets : [{ id: 'sin-columna', name: 'Sin columna', orderHint: '' }];
+  const plannerTasksByBucket = new Map<string, PlannerTask[]>();
+  for (const bucket of plannerBuckets) plannerTasksByBucket.set(bucket.id, []);
+  for (const task of planner?.tasks || []) {
+    const bucketId = plannerTasksByBucket.has(task.bucketId) ? task.bucketId : plannerBuckets[0]?.id || 'sin-columna';
+    plannerTasksByBucket.set(bucketId, [...(plannerTasksByBucket.get(bucketId) || []), task]);
+  }
+  const plannerAssignSearch = plannerAssignQuery.trim().toLowerCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 lg:grid lg:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="border-b border-slate-200 bg-[#082b5b] px-4 py-5 text-white lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r lg:border-blue-900/20">
-        <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-slate-50 text-slate-950 lg:pl-72">
+      <aside className="fixed inset-y-0 left-0 z-40 flex w-72 flex-col overflow-y-auto border-r border-blue-900/20 bg-[#082b5b] px-4 py-5 text-white shadow-xl">
+        <div className="flex items-center gap-3 px-2">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 shadow-sm">
             <Image src="/icon.png" alt="Davofrío" width={42} height={42} priority />
           </div>
           <div className="min-w-0">
             <p className="text-lg font-extrabold tracking-wide">DAVOFRÍO</p>
-            <p className="text-xs font-medium text-blue-200">Prospección IA</p>
+            <p className="text-xs font-medium text-blue-200">{workspaceMode === 'planning' ? 'Planificación' : 'Prospección IA'}</p>
           </div>
         </div>
 
-        <div className="my-5 h-px bg-white/10" />
-        <p className="mb-2 px-2 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Módulos</p>
-        <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
-          {workflowSteps.map((step) => {
-            const Icon = step.icon;
-            const active = activeWorkspaceTab === step.id;
-            return (
-              <button
-                key={step.id}
-                type="button"
-                onClick={() => setActiveWorkspaceTab(step.id)}
-                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${active ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}
-              >
-                <Icon size={18} />
-                <span className="min-w-0">
-                  <span className="block">{step.title}</span>
-                  <span className={`block truncate text-xs font-medium ${active ? 'text-slate-500' : 'text-blue-200'}`}>{step.description}</span>
-                </span>
-              </button>
-            );
-          })}
+        <div className="my-6 h-px bg-white/10" />
+        <nav className="space-y-5">
+          <section>
+            <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Módulos</p>
+            <div className="space-y-1">
+              {visibleWorkflowSteps.map((step) => {
+                const Icon = step.icon;
+                const active = activeWorkspaceTab === step.id;
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={() => setActiveWorkspaceTab(step.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${active ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}
+                  >
+                    <Icon size={18} />
+                    <span className="min-w-0">
+                      <span className="block">{step.title}</span>
+                      <span className={`block truncate text-xs font-medium ${active ? 'text-slate-500' : 'text-blue-200'}`}>{step.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </nav>
 
-        <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-3">
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-200">Lista activa</p>
-          <p className="mt-2 truncate text-sm font-semibold text-white">{selectedList?.name || 'Sin lista seleccionada'}</p>
-          <p className="mt-1 text-xs text-blue-200">{prospects.length} prospectos cargados</p>
+        <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3 lg:mt-auto">
+          <p className="truncate text-xs font-medium text-blue-200">{workspaceMode === 'planning' ? 'Planificación' : 'Prospección IA'}</p>
+          <Link href="/" className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
+            <House size={17} /> Cambiar de módulo
+          </Link>
+          <button onClick={loadLists} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
+            <RefreshCw size={17} /> Actualizar datos
+          </button>
+          <button onClick={()=>void logoutPortal()} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
+            <LogOut size={17} /> Cerrar sesión
+          </button>
         </div>
-
-        <button
-          onClick={logoutProspecting}
-          className="mt-4 w-full rounded-xl border border-white/10 px-3 py-2.5 text-left text-sm font-semibold text-white hover:bg-white/10"
-        >
-          Salir
-        </button>
       </aside>
 
-      <main className="p-6 lg:p-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
+      <main className="w-full min-w-0 p-5 sm:p-8">
+        {!isOperationalPlannerTab && (
+          <div className="mb-6">
             <p className="text-sm font-semibold text-slate-500">Prospeccion externa</p>
             <h2 className="mt-1 text-3xl font-bold text-slate-950">Centro de Prospección Davofrío</h2>
             <p className="mt-2 text-sm text-slate-500">
               {activeTab.number} · {activeTab.title}: {activeTab.description}
             </p>
           </div>
-          <button
-            onClick={loadLists}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-          >
-            <RefreshCw size={17} />
-            Actualizar
-          </button>
-        </div>
+        )}
 
       {message && (
         <div className="mb-5 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
@@ -1343,11 +1802,13 @@ export default function AiProspectingPage() {
         </div>
       )}
 
-      <section className="mb-6 grid gap-4 md:grid-cols-3">
-        <Metric icon={<ClipboardList size={20} />} label="Listas" value={lists.length} />
-        <Metric icon={<Building2 size={20} />} label="Prospectos" value={lists.reduce((total, list) => total + (list.total_prospects || 0), 0)} />
-        <Metric icon={<Sparkles size={20} />} label="Investigados" value={lists.reduce((total, list) => total + (list.researched_prospects || 0), 0)} />
-      </section>
+      {!isOperationalPlannerTab && (
+        <section className="mb-6 grid gap-4 md:grid-cols-3">
+          <Metric icon={<ClipboardList size={20} />} label="Listas" value={lists.length} />
+          <Metric icon={<Building2 size={20} />} label="Prospectos" value={lists.reduce((total, list) => total + (list.total_prospects || 0), 0)} />
+          <Metric icon={<Sparkles size={20} />} label="Investigados" value={lists.reduce((total, list) => total + (list.researched_prospects || 0), 0)} />
+        </section>
+      )}
 
       {activeWorkspaceTab === 'authority' && (
         <>
@@ -2329,6 +2790,720 @@ export default function AiProspectingPage() {
         </>
       )}
 
+      {activeWorkspaceTab === 'planner' && (
+        <>
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ClipboardList size={18} className="text-slate-500" />
+                  <h2 className="text-xl font-bold text-slate-950">Planner</h2>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">Departamento Ingenieria</span>
+                </div>
+                <p className="mt-1 text-xs font-semibold text-slate-500">{planner?.configured ? 'Sincronizado' : 'Pendiente de configurar'}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {planner?.config?.planUrl && (
+                  <a href={planner.config.planUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">
+                    <ExternalLink size={16} /> Abrir Planner
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={loadPlannerTasks}
+                  disabled={loadingPlanner}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {loadingPlanner ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={16} />}
+                  Actualizar
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+              <CampaignMetric label="Tareas" value={planner?.summary.total || 0} tone="slate" />
+              <CampaignMetric label="Pendientes" value={planner?.summary.open || 0} tone="blue" />
+              <CampaignMetric label="Asignadas" value={planner?.summary.assigned || 0} tone="emerald" />
+              <CampaignMetric label="Sin asignar" value={unassignedPlannerTasks} tone="rose" />
+              <CampaignMetric label="Sin avance" value={planner?.summary.stale || 0} tone="amber" />
+              <CampaignMetric label="Completadas" value={planner?.summary.completed || 0} tone="emerald" />
+            </div>
+
+            {!planner?.configured && !loadingPlanner && (
+              <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Falta configurar `PROSPECTING_PLANNER_PLAN_ID` en producción para leer las tareas del Planner.
+              </div>
+            )}
+
+            <div className="mt-5 overflow-x-auto pb-2">
+              {loadingPlanner && !planner?.tasks?.length && (
+                <div className="rounded-xl border border-slate-200 p-8 text-center text-sm font-semibold text-slate-500">Cargando tareas de Planner...</div>
+              )}
+              <div className="grid min-w-[980px] auto-cols-[minmax(17rem,1fr)] grid-flow-col gap-4">
+                {plannerBuckets.map((bucket) => {
+                  const bucketTasks = plannerTasksByBucket.get(bucket.id) || [];
+                  return (
+                    <section
+                      key={bucket.id}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const taskId = event.dataTransfer.getData('text/plain') || draggingPlannerTaskId;
+                        const task = (planner?.tasks || []).find((item) => item.id === taskId);
+                        if (task) void movePlannerTask(task, bucket.id);
+                      }}
+                      className={`flex max-h-[calc(100vh-17rem)] min-h-[28rem] flex-col rounded-xl border bg-slate-50 transition ${draggingPlannerTaskId ? 'border-blue-200 ring-2 ring-blue-50' : 'border-slate-200'}`}
+                    >
+                      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-3">
+                        <h3 className="truncate text-sm font-extrabold text-slate-800" title={bucket.name}>{bucket.name}</h3>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 shadow-sm">{bucketTasks.length}</span>
+                      </header>
+                      <div className="flex-1 space-y-3 overflow-y-auto p-3">
+                        {bucketTasks.map((task) => {
+                          const isAssignPanelOpen = openPlannerAssignTaskId === task.id;
+                          const assignedIds = new Set(task.assignedTo.map((user) => user.id));
+                          const suggestedUsers = (planner?.assignableUsers || [])
+                            .filter((user) => !assignedIds.has(user.id))
+                            .filter((user) => {
+                              if (!plannerAssignSearch) return true;
+                              return `${user.name} ${user.email}`.toLowerCase().includes(plannerAssignSearch);
+                            })
+                            .slice(0, 40);
+                          return (
+                          <article
+                            key={task.id}
+                            draggable={!movingPlannerTaskId && !isAssignPanelOpen}
+                            onClick={() => void openPlannerTaskDetail(task)}
+                            onDragStart={(event) => {
+                              setDraggingPlannerTaskId(task.id);
+                              event.dataTransfer.effectAllowed = 'move';
+                              event.dataTransfer.setData('text/plain', task.id);
+                            }}
+                            onDragEnd={() => setDraggingPlannerTaskId(null)}
+                            className={`relative select-none rounded-xl border bg-white p-3 text-sm shadow-sm transition ${movingPlannerTaskId || assigningPlannerTaskId === task.id ? 'cursor-wait' : 'cursor-grab active:cursor-grabbing'} ${task.completed ? 'border-emerald-100 bg-emerald-50/60' : task.stale ? 'border-amber-200 bg-amber-50/70' : !task.assignedTo.length ? 'border-rose-200' : 'border-slate-200'} ${draggingPlannerTaskId === task.id ? 'opacity-50' : ''}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-bold leading-5 text-slate-950">{task.title}</p>
+                              {movingPlannerTaskId === task.id && <Loader2 className="shrink-0 animate-spin text-blue-600" size={16} />}
+                            </div>
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <PlannerStatusBadge task={task} />
+                              {!task.assignedTo.length && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-xs font-bold text-rose-700">Sin asignar</span>}
+                            </div>
+                            <div className="mt-3 space-y-1 text-xs font-semibold text-slate-500">
+                              <p>{task.assignedTo.length ? task.assignedTo.map((user) => user.name).join(', ') : 'Sin responsable'}</p>
+                              <p className="inline-flex items-center gap-1"><Clock3 size={13} /> {task.ageDays} días abierta · {task.percentComplete}% avance</p>
+                              {task.dueAt && <p>Vence {formatDate(task.dueAt)}</p>}
+                            </div>
+                            <div className="mt-3 flex flex-wrap gap-2" onClick={(event) => event.stopPropagation()}>
+                              <div className="relative">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    const rect = event.currentTarget.getBoundingClientRect();
+                                    const panelWidth = 320;
+                                    const panelHeight = 430;
+                                    const nextIsOpen = openPlannerAssignTaskId !== task.id;
+                                    setOpenPlannerAssignTaskId(nextIsOpen ? task.id : null);
+                                    setPlannerAssignQuery('');
+                                    setPlannerAssignPanelPosition(nextIsOpen ? {
+                                      top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panelHeight)),
+                                      left: Math.max(12, Math.min(rect.left, window.innerWidth - panelWidth - 12)),
+                                    } : null);
+                                  }}
+                                  onMouseDown={(event) => event.stopPropagation()}
+                                  disabled={assigningPlannerTaskId === task.id || !(planner?.assignableUsers || []).length}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {assigningPlannerTaskId === task.id ? <Loader2 className="animate-spin" size={13} /> : <UserPlus size={13} />}
+                                  Asignar
+                                </button>
+                                {isAssignPanelOpen && (
+                                  <div
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                    onClick={(event) => event.stopPropagation()}
+                                    style={plannerAssignPanelPosition || undefined}
+                                    className="fixed z-50 w-80 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-2xl"
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        value={plannerAssignQuery}
+                                        onChange={(event) => setPlannerAssignQuery(event.target.value)}
+                                        autoFocus
+                                        placeholder="Escribe un nombre o correo electrónico"
+                                        className="h-10 min-w-0 flex-1 rounded-lg border-0 bg-slate-100 px-3 text-sm font-medium text-slate-800 outline-none placeholder:text-slate-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={closePlannerAssignPanel}
+                                        className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                        aria-label="Cerrar asignación"
+                                      >
+                                        ×
+                                      </button>
+                                    </div>
+                                    {!!task.assignedTo.length && (
+                                      <div className="mt-3">
+                                        <p className="px-1 text-xs font-extrabold text-slate-500">Asignado</p>
+                                        <div className="mt-1 space-y-1">
+                                          {task.assignedTo.map((user) => (
+                                            <div key={user.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5">
+                                              <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${plannerUserAvatarClass(user.id)}`}>
+                                                {plannerUserInitials(user.name)}
+                                              </span>
+                                              <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{user.name}</span>
+                                              <button
+                                                type="button"
+                                                onClick={() => void unassignPlannerTask(task, user.id)}
+                                                disabled={assigningPlannerTaskId === task.id}
+                                                className="flex size-7 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                                                aria-label={`Quitar ${user.name}`}
+                                              >
+                                                ×
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                    <div className="mt-3">
+                                      <p className="px-1 text-xs font-extrabold text-slate-500">Sugerencias</p>
+                                      <div className="mt-1 max-h-64 space-y-1 overflow-y-auto pr-1">
+                                        {suggestedUsers.map((user) => (
+                                          <button
+                                            key={user.id}
+                                            type="button"
+                                            onClick={() => void assignPlannerTask(task, user.id)}
+                                            disabled={assigningPlannerTaskId === task.id}
+                                            className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                          >
+                                            <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${plannerUserAvatarClass(user.id)}`}>
+                                              {plannerUserInitials(user.name)}
+                                            </span>
+                                            <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{user.name}</span>
+                                          </button>
+                                        ))}
+                                        {!suggestedUsers.length && (
+                                          <p className="px-1 py-3 text-xs font-semibold text-slate-400">Sin coincidencias</p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                              {!task.completed && (
+                                <button
+                                  type="button"
+                                  onClick={() => notifyPlannerTask(task, 'assignment')}
+                                  disabled={notifyingTaskId === task.id || !task.assignedTo.length}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {notifyingTaskId === task.id ? <Loader2 className="animate-spin" size={13} /> : <Bell size={13} />}
+                                  Notificar
+                                </button>
+                              )}
+                              {task.stale && (
+                                <button
+                                  type="button"
+                                  onClick={() => notifyPlannerTask(task, 'reminder')}
+                                  disabled={notifyingTaskId === task.id || !task.assignedTo.length}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {notifyingTaskId === task.id ? <Loader2 className="animate-spin" size={13} /> : <Bell size={13} />}
+                                  Recordatorio
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                          );
+                        })}
+                        {!bucketTasks.length && (
+                          <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-5 text-center text-xs font-semibold text-slate-400">
+                            Arrastra tareas aquí
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+              {!loadingPlanner && planner?.configured && !(planner.tasks || []).length && (
+                <div className="mt-4 rounded-xl border border-slate-200 p-8 text-center">
+                  <UserCheck className="mx-auto text-slate-400" size={22} />
+                  <p className="mt-3 text-sm font-semibold text-slate-700">Sin tareas en este Planner</p>
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      )}
+
+      {(activeWorkspaceTab === 'repairParts' || activeWorkspaceTab === 'installationParts') && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {(() => {
+            const isRepairs = activeWorkspaceTab === 'repairParts';
+            const boardType = isRepairs ? 'repair' : 'installation';
+            const technicians = isRepairs ? provisionalRepairTechnicians : provisionalInstallationTechnicians;
+            const boardParts = serviceParts.filter((part) => part.type === boardType);
+            const selectedPart = selectedServicePartId ? boardParts.find((part) => part.id === selectedServicePartId) || null : null;
+            const calendarPeople = technicians.filter((technician) => technician.role !== 'Bandeja');
+            const calendarPerson = calendarPeople.find((technician) => technician.id === serviceCalendarPersonId) || calendarPeople[0] || technicians[0];
+            const calendarDays = calendarWeekDays(serviceCalendarDate);
+            const calendarParts = calendarPerson ? boardParts.filter((part) => part.technicianId === calendarPerson.id && part.date === serviceCalendarDate) : [];
+            return (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-500">Partes Davofrío</p>
+                    <h2 className="mt-1 text-2xl font-extrabold text-slate-950">{isRepairs ? 'Avisos técnicos' : 'Instalaciones'}</h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Crea partes manuales y asígnalos arrastrando cada tarjeta a la columna correspondiente.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-start justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openServicePartCreator(boardType)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-blue-950 px-4 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-blue-900"
+                    >
+                      <Plus size={17} /> Crear parte
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void loadServiceParts()}
+                      disabled={loadingServiceParts}
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <RefreshCw className={loadingServiceParts ? 'animate-spin' : ''} size={16} /> Actualizar
+                    </button>
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs font-bold">
+                      <div className="rounded-xl border border-slate-200 px-4 py-3">
+                        <p className="text-slate-500">Partes</p>
+                        <p className="mt-1 text-xl text-slate-950">{boardParts.length}</p>
+                      </div>
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
+                        <p className="text-blue-700">Programados</p>
+                        <p className="mt-1 text-xl text-blue-900">{boardParts.filter((part) => part.status === 'programado').length}</p>
+                      </div>
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                        <p className="text-amber-700">Horas</p>
+                        <p className="mt-1 text-xl text-amber-900">{boardParts.reduce((total, part) => total + part.durationHours, 0)}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-5 xl:grid-cols-[16rem_minmax(0,1fr)]">
+                  <aside className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex items-center gap-2">
+                      <CalendarDays size={18} className="text-blue-700" />
+                      <div>
+                        <h3 className="font-extrabold text-slate-950">Calendario</h3>
+                        <p className="text-xs font-semibold text-slate-500">{calendarPerson?.name || 'Sin técnico'}</p>
+                      </div>
+                    </div>
+                    <label className="mt-4 block text-xs font-extrabold uppercase tracking-[0.12em] text-slate-500">
+                      Persona
+                      <select
+                        value={calendarPerson?.id || ''}
+                        onChange={(event) => setServiceCalendarPersonId(event.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold normal-case tracking-normal text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                      >
+                        {calendarPeople.map((technician) => (
+                          <option key={technician.id} value={technician.id}>{technician.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="mt-3 grid grid-cols-7 gap-1">
+                      {calendarDays.map((day) => {
+                        const dayCount = calendarPerson ? boardParts.filter((part) => part.technicianId === calendarPerson.id && part.date === day.key).length : 0;
+                        const active = serviceCalendarDate === day.key;
+                        return (
+                          <button
+                            key={day.key}
+                            type="button"
+                            onClick={() => setServiceCalendarDate(day.key)}
+                            className={`rounded-lg border px-1.5 py-2 text-center text-[11px] font-bold transition ${active ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:text-blue-800'}`}
+                          >
+                            <span className="block capitalize">{day.day}</span>
+                            <span className="block">{day.label}</span>
+                            {dayCount > 0 && <span className={`mx-auto mt-1 block h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-blue-500'}`} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-3 text-xs font-semibold text-slate-500">Vista por día y persona. Las horas se ocupan según la duración del parte.</p>
+                    <div className="mt-4 space-y-2">
+                      {Array.from({ length: 11 }, (_, index) => 8 + index).map((hour) => {
+                        const hourLabel = `${String(hour).padStart(2, '0')}:00`;
+                        const hourParts = calendarParts.filter((part) => Number(part.start.slice(0, 2)) <= hour && Number(part.start.slice(0, 2)) + part.durationHours > hour);
+                        return (
+                          <div key={hourLabel} className="grid grid-cols-[3.5rem_1fr] gap-2 text-xs">
+                            <span className="font-bold text-slate-500">{hourLabel}</span>
+                            <div className={`min-h-8 rounded-lg border px-2 py-1 ${hourParts.length ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-300'}`}>
+                              {hourParts.length ? hourParts.map((part) => part.title).join(', ') : 'Libre'}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </aside>
+
+                  <div className="overflow-x-auto pb-2">
+                    <div className="grid min-w-[900px] auto-cols-[minmax(16rem,1fr)] grid-flow-col gap-4">
+                      {technicians.map((technician) => {
+                        const technicianParts = boardParts.filter((part) => part.technicianId === technician.id);
+                        return (
+                          <section
+                            key={technician.id}
+                            onDragOver={(event) => event.preventDefault()}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              const partId = event.dataTransfer.getData('text/plain') || draggingServicePartId;
+                              if (partId) void moveServicePart(partId, technician.id);
+                            }}
+                            className={`flex max-h-[calc(100vh-17rem)] min-h-[28rem] flex-col rounded-xl border bg-slate-50 transition ${draggingServicePartId ? 'border-blue-200 ring-2 ring-blue-50' : 'border-slate-200'}`}
+                          >
+                            <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-3">
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-extrabold text-slate-800">{technician.name}</h3>
+                                <p className="text-xs font-semibold text-slate-400">{technician.role}</p>
+                              </div>
+                              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 shadow-sm">{technicianParts.length}</span>
+                            </header>
+                            <div className="flex-1 space-y-3 overflow-y-auto p-3">
+                              {technicianParts.map((part) => (
+                                <article
+                                  key={part.id}
+                                  draggable
+                                  onDragStart={(event) => {
+                                    setDraggingServicePartId(part.id);
+                                    event.dataTransfer.effectAllowed = 'move';
+                                    event.dataTransfer.setData('text/plain', part.id);
+                                  }}
+                                  onDragEnd={() => setDraggingServicePartId(null)}
+                                  onClick={() => setSelectedServicePartId(part.id)}
+                                  className={`cursor-grab rounded-xl border bg-white p-3 text-sm shadow-sm transition active:cursor-grabbing ${part.priority === 'Urgente' ? 'border-rose-200 bg-rose-50/50' : part.priority === 'Alta' ? 'border-amber-200 bg-amber-50/50' : 'border-slate-200'} ${draggingServicePartId === part.id ? 'opacity-50' : ''}`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h4 className="font-extrabold leading-5 text-slate-950">{part.title}</h4>
+                                    <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-extrabold text-slate-600">{part.durationHours}h</span>
+                                  </div>
+                                  <p className="mt-2 text-xs font-bold text-blue-800">{part.client}</p>
+                                  <p className="mt-1 text-xs text-slate-500">{part.address}</p>
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-800">{part.date} · {part.start}</span>
+                                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${part.priority === 'Urgente' ? 'bg-rose-100 text-rose-700' : part.priority === 'Alta' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>{part.priority}</span>
+                                  </div>
+                                  <p className="mt-3 line-clamp-3 rounded-lg bg-slate-50 p-2 text-xs font-medium leading-5 text-slate-600">{part.observations}</p>
+                                </article>
+                              ))}
+                              {!technicianParts.length && (
+                                <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-5 text-center text-xs font-semibold text-slate-400">
+                                  Arrastra partes aquí
+                                </div>
+                              )}
+                            </div>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedPart && (
+                  <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-400">Detalle del parte</p>
+                        <h3 className="mt-1 text-lg font-extrabold text-slate-950">{selectedPart.title}</h3>
+                        <p className="mt-1 text-sm text-slate-500">{selectedPart.client} · {selectedPart.address}</p>
+                      </div>
+                      <button type="button" onClick={() => setSelectedServicePartId(null)} className="rounded-lg px-3 py-2 text-sm font-bold text-slate-500 hover:bg-white hover:text-slate-900">
+                        Cerrar
+                      </button>
+                    </div>
+                    <div className="mt-4 grid gap-3 md:grid-cols-4">
+                      <PlannerDetailField label="Fecha" value={selectedPart.date} />
+                      <PlannerDetailField label="Hora" value={selectedPart.start} />
+                      <PlannerDetailField label="Duración" value={`${selectedPart.durationHours} horas`} />
+                      <PlannerDetailField label="Estado" value={selectedPart.status.replace('_', ' ')} />
+                    </div>
+                    <div className="mt-4">
+                      <p className="text-xs font-extrabold text-slate-600">Observaciones</p>
+                      <div className="mt-1 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-700">{selectedPart.observations}</div>
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </section>
+      )}
+
+      {servicePartModalType && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="service-part-title" className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-blue-700">Partes Davofrío</p>
+                <h2 id="service-part-title" className="mt-1 text-2xl font-extrabold text-slate-950">
+                  Crear {servicePartModalType === 'repair' ? 'aviso técnico' : 'instalación'}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">Se crea en Por asignar. Para asignarlo, arrastra la tarjeta a la columna del técnico.</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar"
+                onClick={() => setServicePartModalType(null)}
+                disabled={creatingServicePart}
+                className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <XCircle size={20} />
+              </button>
+            </div>
+            <form onSubmit={createServicePart} className="space-y-4 p-6">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-sm font-bold text-slate-700">
+                  Título del parte
+                  <input
+                    required
+                    maxLength={160}
+                    value={servicePartForm.title}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, title: event.target.value }))}
+                    placeholder="Ej. Avería aire acondicionado"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700">
+                  Cliente
+                  <input
+                    required
+                    maxLength={160}
+                    value={servicePartForm.client}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, client: event.target.value }))}
+                    placeholder="Nombre del cliente"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700 md:col-span-2">
+                  Dirección / ubicación
+                  <input
+                    maxLength={220}
+                    value={servicePartForm.address}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, address: event.target.value }))}
+                    placeholder="Población, dirección o referencia"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700">
+                  Día
+                  <input
+                    type="date"
+                    required
+                    value={servicePartForm.date}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, date: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700">
+                  Hora inicio
+                  <input
+                    type="time"
+                    required
+                    value={servicePartForm.start}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, start: event.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700">
+                  Duración
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    required
+                    value={servicePartForm.durationHours}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, durationHours: Number(event.target.value) }))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </label>
+                <label className="block text-sm font-bold text-slate-700">
+                  Prioridad
+                  <select
+                    value={servicePartForm.priority}
+                    onChange={(event) => setServicePartForm((current) => ({ ...current, priority: event.target.value as ServicePartForm['priority'] }))}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  >
+                    <option>Normal</option>
+                    <option>Alta</option>
+                    <option>Urgente</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block text-sm font-bold text-slate-700">
+                Observaciones
+                <textarea
+                  rows={4}
+                  maxLength={4000}
+                  value={servicePartForm.observations}
+                  onChange={(event) => setServicePartForm((current) => ({ ...current, observations: event.target.value }))}
+                  placeholder="Notas importantes del cliente, material, acceso, advertencias..."
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </label>
+              <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
+                <button type="button" onClick={() => setServicePartModalType(null)} disabled={creatingServicePart} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={creatingServicePart} className="inline-flex items-center gap-2 rounded-xl bg-blue-950 px-4 py-2.5 text-sm font-extrabold text-white disabled:opacity-50">
+                  {creatingServicePart ? <Loader2 className="animate-spin" size={16} /> : <Plus size={16} />}
+                  Crear en pendientes
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {plannerTaskDetail && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4">
+          <section className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <div>
+                <p className="text-sm font-semibold text-slate-500">Departamento Ingenieria</p>
+                <h3 className="mt-1 text-lg font-extrabold text-slate-950">{plannerTaskDetail.task.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlannerTaskDetail(null)}
+                className="flex size-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-950"
+                aria-label="Cerrar detalle"
+              >
+                ×
+              </button>
+            </header>
+            <div className="overflow-y-auto px-6 py-5">
+              {loadingPlannerTaskDetail ? (
+                <div className="flex items-center justify-center py-16 text-sm font-semibold text-slate-500">
+                  <Loader2 className="mr-2 animate-spin" size={18} /> Cargando detalle...
+                </div>
+              ) : (
+                <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+                  <div>
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3 text-sm text-slate-600">
+                        <span className={`flex size-8 items-center justify-center rounded-full text-xs font-extrabold ${plannerTaskDetail.task.completed ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                          {plannerTaskDetail.task.completed ? '✓' : '○'}
+                        </span>
+                        <span>
+                          Creado {plannerTaskDetail.task.createdAt ? formatDate(plannerTaskDetail.task.createdAt) : 'sin fecha'}
+                          {plannerTaskDetail.task.createdBy?.name ? ` por ${plannerTaskDetail.task.createdBy.name}` : ''}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                          <Tag size={17} className="text-slate-400" />
+                          Agregar etiqueta
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {plannerTaskDetail.task.assignedTo.length ? plannerTaskDetail.task.assignedTo.map((user) => (
+                            <span key={user.id} className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-800">
+                              <span className={`flex size-6 items-center justify-center rounded-full text-[10px] font-extrabold ${plannerUserAvatarClass(user.id)}`}>{plannerUserInitials(user.name)}</span>
+                              {user.name}
+                            </span>
+                          )) : (
+                            <span className="rounded-full bg-rose-100 px-3 py-1.5 text-sm font-bold text-rose-700">Sin asignar</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 border-b border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setPlannerDetailTab('details')}
+                          className={`inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-extrabold ${plannerDetailTab === 'details' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                          <ClipboardList size={16} /> Detalles de la tarea
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPlannerDetailTab('attachments')}
+                          className={`inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-extrabold ${plannerDetailTab === 'attachments' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                          <Paperclip size={16} /> Datos adjuntos
+                        </button>
+                      </div>
+
+                      {plannerDetailTab === 'details' ? (
+                        <>
+                          <div className="grid gap-4 md:grid-cols-2">
+                            <PlannerDetailField label="Estado" value={plannerStatusLabel(plannerTaskDetail.task)} />
+                            <PlannerDetailField label="Prioridad" value={plannerPriorityLabel(plannerTaskDetail.task.priority)} />
+                            <PlannerDetailField label="Fecha de inicio" value={plannerTaskDetail.task.startAt ? formatDate(plannerTaskDetail.task.startAt) : 'Sin fecha de inicio'} />
+                            <PlannerDetailField label="Fecha de vencimiento" value={plannerTaskDetail.task.dueAt ? formatDate(plannerTaskDetail.task.dueAt) : 'Sin vencimiento'} />
+                            <PlannerDetailField label="Repetir" value="No se repite" />
+                            <PlannerDetailField label="Depósito" value={plannerTaskDetail.task.bucketName || 'Sin columna'} />
+                          </div>
+
+                          <div>
+                            <h4 className="text-sm font-extrabold text-slate-950">Lista de comprobación</h4>
+                            <div className="mt-2 space-y-2">
+                              {plannerTaskDetail.details.checklist.length ? plannerTaskDetail.details.checklist.map((item) => (
+                                <div key={item.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                  <span className={`flex size-5 items-center justify-center rounded-full border ${item.checked ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-slate-400'}`}>
+                                    {item.checked ? '✓' : ''}
+                                  </span>
+                                  <span className={item.checked ? 'text-slate-500 line-through' : 'text-slate-800'}>{item.title}</span>
+                                </div>
+                              )) : (
+                                <p className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-sm font-semibold text-slate-400">No hay pasos agregados.</p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <h4 className="text-sm font-extrabold text-slate-950">Notas</h4>
+                            <div className="mt-2 min-h-32 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                              {plannerTaskDetail.details.description || 'Sin notas agregadas.'}
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div>
+                          <h4 className="text-sm font-extrabold text-slate-950">Datos adjuntos</h4>
+                          <div className="mt-3 space-y-2">
+                            {plannerTaskDetail.details.references.length ? plannerTaskDetail.details.references.map((item) => (
+                              <a key={item.url} href={item.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+                                <Paperclip size={16} /> <span className="truncate">{item.alias}</span>
+                              </a>
+                            )) : (
+                              <p className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-sm font-semibold text-slate-400">No hay adjuntos en esta tarea.</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <aside className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <h4 className="text-sm font-extrabold text-slate-950">Resumen</h4>
+                    <div className="mt-4 space-y-3 text-sm">
+                      <PlannerSummaryLine label="Columna" value={plannerTaskDetail.task.bucketName || 'Sin columna'} />
+                      <PlannerSummaryLine label="Avance" value={`${plannerTaskDetail.task.percentComplete}%`} />
+                      <PlannerSummaryLine label="Abierta" value={`${plannerTaskDetail.task.ageDays} días`} />
+                      <PlannerSummaryLine label="Completada" value={plannerTaskDetail.task.completedAt ? formatDate(plannerTaskDetail.task.completedAt) : 'No'} />
+                    </div>
+                  </aside>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
       {activeWorkspaceTab === 'prospects' && (
         <>
           <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
@@ -2729,6 +3904,40 @@ export default function AiProspectingPage() {
   );
 }
 
+function plannerStatusLabel(task: PlannerTask) {
+  if (task.completed) return 'Completada';
+  if (task.percentComplete > 0) return 'En curso';
+  return 'No iniciado';
+}
+
+function plannerPriorityLabel(priority: number | null) {
+  if (priority === null || priority === undefined) return 'Sin prioridad';
+  if (priority <= 3) return 'Urgente';
+  if (priority <= 5) return 'Importante';
+  if (priority <= 7) return 'Media';
+  return 'Baja';
+}
+
+function PlannerDetailField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs font-extrabold text-slate-600">{label}</p>
+      <div className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function PlannerSummaryLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-2 last:border-b-0">
+      <span className="font-semibold text-slate-500">{label}</span>
+      <span className="text-right font-bold text-slate-900">{value}</span>
+    </div>
+  );
+}
+
 function parseCsvLike(value: string) {
   const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (!lines.length) return [];
@@ -2921,6 +4130,16 @@ function ContactBadge({ status }: { status: string }) {
         : 'bg-blue-100 text-blue-700';
 
   return <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${classes}`}>{label}</span>;
+}
+
+function PlannerStatusBadge({ task }: { task: PlannerTask }) {
+  if (task.completed) {
+    return <span className="inline-flex w-fit items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 size={13} /> Completada</span>;
+  }
+  if (task.stale) {
+    return <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800"><Clock3 size={13} /> Sin avance</span>;
+  }
+  return <span className="inline-flex w-fit items-center gap-1 rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700"><ClipboardList size={13} /> En curso</span>;
 }
 
 function LinkedinStatusBadge({ status }: { status: LinkedinIdea['status'] }) {

@@ -1,3 +1,5 @@
+import {roster} from "./field-roster";
+import {load} from './daily-data';
 import Link from 'next/link';
 import { query, type ServiceNotice } from './service-store';
 import { technicianOptions } from './technician-accounts';
@@ -64,45 +66,70 @@ export async function TeamToday({ filter }: { filter?: string }) {
   </section>;
 }
 
-export async function DispatchBoard({ date }: { date?: string }) {
+export async function DispatchBoard({ date, selected }: { date?: string; selected?: string }) {
   const current = date && validCoverageDate(date) ? date : madridDate();
-  const items = await rows({ stage: 'in.(0,1,2)' }, visits);
-  const unassigned = items.filter(item => !item.appointment)
-    .sort((a, b) => Number(b.priority === 'Urgente') - Number(a.priority === 'Urgente'));
-  const dayLink = (step: number) => {
-    const day = new Date(current + 'T00:00:00Z');
-    day.setUTCDate(day.getUTCDate() + step);
-    return base + '?vista=despacho&fecha=' + day.toISOString().slice(0, 10);
+  const month=current.slice(0,7);
+  const first=new Date(month+'-01T00:00:00Z');
+  const offset=(first.getUTCDay()+6)%7;
+  const days=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+  const [raw,source]=await Promise.all([rows({stage:'in.(0,1,2)'},visits),load(month+'-01',month+'-'+days,'4').catch(()=>null)]);
+  const pool=raw.filter(r=>r.appointment?.startsWith(month+'-')&&!/^\s*\[?PRUEBA\b/i.test(r.customer||''));
+  // Plantilla de campo autorizada para la agenda, independiente de las OT del mes.
+  const keyFor=(id?:string|null)=>{
+    const k='E:'+(id||'').trim().toUpperCase();
+    return roster.has(k)?k:'other';
   };
-  const scheduled = items.filter(item => item.appointment?.startsWith(current)).sort((a, b) => a.appointment.localeCompare(b.appointment));
+  const filter=selected&&roster.has(selected)?selected:'';
+  const orders=(source||[]).filter(r=>!filter||filter===keyFor(r.asignado));
+  const items=pool.filter(r=>!filter||filter===keyFor(r.technicianId||r.technician));
+  const dayOrders=orders.filter(r=>r.fecha===current);
+  const scheduled=items.filter(r=>r.appointment.startsWith(current)).sort((a,b)=>a.appointment.localeCompare(b.appointment));
+  const href=(d:string)=>base+'?vista=despacho&'+new URLSearchParams({fecha:d,responsable:filter});
+  const dayLink=(step:number)=>href(new Date(Date.parse(current)+step*86400000).toISOString().slice(0,10));
+  const names=Array.from(roster).sort((a,b)=>a[1].localeCompare(b[1],'es'));
   return <section className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-bold">Avisos y agenda</h2>
-      <div className="flex flex-wrap gap-3"><Link className="underline" href={base + '?vista=avisos'}>Lista de avisos</Link>
-        <Link className="underline" href={base + '?vista=agenda&periodo=semana'}>Agenda semanal</Link><Link className="underline" href={base + '?nuevo=1'}>Nuevo aviso</Link></div>
-    </div>
-    <nav className="flex flex-wrap gap-4 text-sm" aria-label="Cambiar día de agenda">
-      <Link className="underline" href={dayLink(-1)}>Día anterior</Link>
-      <Link className="underline" href={base + '?vista=despacho'}>Hoy</Link>
-      <Link className="underline" href={dayLink(1)}>Día siguiente</Link>
-    </nav>
-    <form method="get" className="flex items-end gap-2"><input type="hidden" name="vista" value="despacho" />
-      <label>Fecha<input className="block rounded border p-2" type="date" name="fecha" defaultValue={current} /></label><button className="rounded bg-blue-950 p-2 text-white">Ver agenda</button>
-    </form>
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-      <section className={panel}><h3 className="font-bold">Sin cita · {unassigned.length}</h3>
-        {unassigned.map(item => <article key={item.id} className="border-t py-2">
-          {item.priority === 'Urgente' && <p className="text-sm font-bold text-amber-800">Urgente</p>}
-          <Link className="font-semibold underline" href={detail(item.id)}>{item.customer}</Link><p className="break-words text-sm">{item.issue}</p>
-        </article>)}
-      </section>
-      <section className={panel}><h3 className="font-bold">Agenda del día</h3>
-        {scheduled.length ? scheduled.map(item => <article key={item.id} className="border-t py-2">
-          <p className="text-sm font-semibold">{item.appointment.slice(11)} · {item.technician} · {item.origin === 'Preventivo' ? 'Revisión' : item.priority === 'Urgente' ? 'Aviso urgente' : 'Aviso'}</p>
-          <Link className="underline" href={detail(item.id)}>{item.customer}</Link>
-        </article>) : <p>No hay visitas agendadas para esta fecha.</p>}
-      </section>
-    </div>
+    <div className="daily-card space-y-4">
+    <h2 className="text-xl font-bold">Agenda por técnico</h2>
+    <form className="flex flex-wrap items-end gap-3" key={current+filter}><input type="hidden" name="vista" value="despacho"/>
+    <label>Fecha<input type="date" required name="fecha" defaultValue={current}/></label>
+    <label>Técnico<select name="responsable" defaultValue={filter}>
+    <option value="">Todos los técnicos</option>
+
+    {names.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+    <button>Ver agenda</button></form>
+    <nav className="flex flex-wrap gap-3">{[-1,0,1].map((step,i)=><Link key={step} prefetch={false} className="underline" href={step?dayLink(step):href(madridDate())}>{['Día anterior','Hoy','Día siguiente'][i]}</Link>)}</nav></div>
+    <section className="daily-card space-y-3">
+      <div className="flex items-center justify-between"><Link className="underline" href={dayLink(-Number(current.slice(8)))}>Anterior</Link>
+      <h3 className="capitalize">{first.toLocaleDateString('es-ES',{month:'long',year:'numeric',timeZone:'UTC'})}</h3>
+      <Link className="underline" href={dayLink(days-Number(current.slice(8))+1)}>Siguiente</Link></div>
+      <div className="grid grid-cols-7 gap-1 text-center text-sm">{['Lu','Ma','Mi','Ju','Vi','Sá','Do'].map(k=><b key={k}>{k}</b>)}
+      {Array.from({length:days},(_,i)=>{
+       const d=month+'-'+String(i+1).padStart(2,'0'),n=items.filter(a=>a.appointment?.startsWith(d)).length,x=orders.filter(r=>r.fecha===d).length;
+       return <Link prefetch={false} key={d} style={i===0?{gridColumnStart:offset+1}:undefined} href={href(d)} className={'rounded-lg py-2 '+(current===d?'bg-blue-950 text-white':n||x?'bg-teal-100':'bg-slate-50 hover:bg-blue-100')}>{i+1}<span className="block text-xs font-bold">{x?x+' OT':'·'}{n?' / '+n+' CRM':''}</span></Link>
+      })}</div><p className="text-sm text-slate-600">OT · Órdenes abiertas por fecha de realización y operario solicitante de Expertis. El técnico que realiza la visita puede cambiar. CRM · Citas abiertas. Una fecha de Expertis no confirma una cita. Los dos recuentos pueden coincidir.</p>
+      {!source&&<p role="alert">Expertis no ha respondido. Solo se muestran citas del CRM.</p>}
+    </section>
+    <section className="daily-card space-y-4">
+    <h3>Agenda del día · {current.split('-').reverse().join('/')}</h3>
+    {!filter&&<p className="text-sm text-slate-600">{names.length} técnicos · Incluye a quienes no tienen OT abiertas ni citas registradas.</p>}
+    {[...names,['other','Sin técnico de la plantilla identificado']].map(([id,name])=>{
+      const visits=scheduled.filter(r=>id===keyFor(r.technicianId||r.technician));
+      const jobs=dayOrders.filter(r=>id===keyFor(r.asignado));
+      if(filter&&filter!==id)return null;
+      if(!jobs.length&&!visits.length){
+        if(id==='other')return null;
+        return <div data-agenda-id={id} key={id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-slate-50 p-4">
+          <strong className="font-semibold">{name}</strong>
+          <span className="text-sm text-slate-600">{source?'0 OT abiertas · Sin citas CRM':'OT no disponibles · Sin citas CRM'}</span>
+        </div>
+      }
+      return <details data-agenda-id={id} key={id+current+filter} open={!!filter} className="rounded-xl bg-slate-50 p-4">
+      <summary className="font-semibold">{name} · {source?jobs.length+' OT abiertas':'OT no disponibles'}{visits.length?' · '+visits.length+' citas CRM':''}</summary>
+      {visits.map(r=><article key={r.id} className="mt-3 rounded-lg bg-white p-3"><b>{r.appointment.slice(11,16)} · {r.customer}</b><p>{r.issue}</p><small>{r.equipment} · {r.priority}</small></article>)}
+      {jobs.map(r=><article key={r.num} className="mt-3 rounded-lg bg-white p-3"><b>{r.num} · {r.cliente}</b><p>{r.detalle}</p><small>{[r.localidad,r.equipo,r.estado].filter(Boolean).join(' · ')}</small></article>)}
+      </details>
+    })}
+    </section>
   </section>;
 }
 

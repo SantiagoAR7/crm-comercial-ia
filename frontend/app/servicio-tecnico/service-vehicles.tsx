@@ -1,3 +1,5 @@
+import VehicleDay from './vehicle-day';
+import {Heading,Metrics} from './admin-kit';
 import Link from 'next/link';
 import { madridDate } from './service-refrigerant';
 import { technicianOptions } from './technician-accounts';
@@ -28,7 +30,7 @@ function VehicleFields({ vehicle }: { vehicle?: Vehicle }) {
   </form>;
 }
 
-export default async function ServiceVehicles({ technician, result }: { technician?: string; result?: string }) {
+export default async function ServiceVehicles({ technician, result, params }: { params:Record<string,string|undefined>; technician?: string; result?: string }) {
   const fleet = await vehicles(technician);
   const reports = await Promise.all(fleet.map(vehicle => vehicleReadings(vehicle.plate)));
   const today = madridDate();
@@ -40,15 +42,17 @@ export default async function ServiceVehicles({ technician, result }: { technici
     registrado: 'Esta furgoneta ya tiene una lectura para esta semana.',
     conflicto: 'No se pudo guardar. Revisa si la matrícula ya está registrada.',
   };
-  return <section className="space-y-4">
-    <h2 className="text-xl font-bold">Vehículos</h2>
+  return <section className={technician?'space-y-4':'adm-area space-y-5'}>
+    {technician?<h2 className="text-xl font-bold">Vehículos</h2>:<><Heading view="vehiculos" note={'Semana del '+week.split('-').reverse().join('/')}/>
+    <Metrics items={[[ 'Furgonetas',fleet.length],['Lecturas registradas',recorded],['Lecturas pendientes',fleet.filter((v,i)=>v.technician_id&&!v.workshop&&!reports[i].some(r=>r.week===week)).length],['En taller',fleet.filter(v=>v.workshop).length]]}/></>}
+    <VehicleDay params={params} technician={technician} fleet={fleet}/>
     {result && messages[result] && <p role="status">{messages[result]}</p>}
-    <section className={card}><h3 className="font-bold">Lecturas de la semana</h3>
+    {technician&&<section className={card}><h3 className="font-bold">Lecturas de la semana</h3>
       <p>{recorded} registradas · {fleet.filter((vehicle, i) => vehicle.technician_id && !vehicle.workshop && !reports[i].some(reading => reading.week === week)).length} pendientes · {fleet.filter(vehicle => vehicle.workshop).length} en taller</p>
       <p className="text-sm text-slate-600">Registra el kilometraje y una foto el primer día que uses la furgoneta esta semana.</p>
-    </section>
+    </section>}
     {!technician && <details className={card}><summary className="cursor-pointer font-bold">Añadir furgoneta</summary><VehicleFields /></details>}
-    {!fleet.length && <p>{technician ? 'No tienes ninguna furgoneta asignada.' : 'Aún no hay furgonetas registradas.'}</p>}
+    {!fleet.length && <p>{technician ? 'Sin asignación fija para la lectura semanal. Puedes registrar arriba el vehículo que uses hoy.' : 'Aún no hay furgonetas registradas.'}</p>}
     {fleet.map((vehicle, i) => {
       const history = reports[i];
       const latest = history[0];

@@ -5,6 +5,13 @@ import { createPurchaseDocumentsRouter } from '../src/routes/purchase-documents.
 
 const id='11111111-1111-4111-8111-111111111111';
 const signature='a'.repeat(64);
+test('manual upload fixes actor and scope and queues raw files without exposing the secret',async()=>{
+ await fixture(async(base,calls)=>{
+ const r=await fetch(base+'/manual-upload?isTest=true&companyId=OTHER',{method:'POST',headers:{'Content-Type':'application/pdf','x-file-name':encodeURIComponent('Factura nº 1.pdf')},body:'%PDF-1.4\nfixture'});
+ assert.equal(r.status,202);const call=calls[0];assert.ok(call.url.endsWith('/manual-uploads'));const b=JSON.parse(call.options.body);assert.equal(b.companyId,'DAVOFRIO');assert.equal(b.actor,'reviewer@davofrio.com');assert.equal(b.isTest,true);assert.equal(b.fileName,'Factura nº 1.pdf');assert.equal(Buffer.from(b.base64,'base64').toString(),'%PDF-1.4\nfixture');
+ const invalid=await fetch(base+'/manual-upload',{method:'POST',headers:{'Content-Type':'text/plain'},body:'x'});assert.equal(invalid.status,422);assert.equal(calls.length,1);
+ });
+});
 async function fixture(run,{user='reviewer@davofrio.com',fetchImpl}={}){
   const calls=[];
   const fetcher=async(url,options)=>{calls.push({url,options});return fetchImpl?fetchImpl(url,options):Response.json(url.includes('/cases/')?{ok:true,data:{id,document:{companyId:'DAVOFRIO',isTest:false},details:{deliveryIds:[]}}}:{ok:true,data:[]});};
@@ -33,6 +40,16 @@ test('internal errors do not disclose addresses or secrets',async()=>{
 });
 test('attachment checks company and test scope before returning the original',async()=>{
   await fixture(async(base)=>assert.equal((await fetch(base+'/attachments/'+id)).status,404),{fetchImpl:async()=>Response.json({companyId:'OTHER',isTest:false,mimeType:'application/pdf',base64:Buffer.from('sensitive').toString('base64')})});
+});
+test('attachment route is not captured by the document detail route',async()=>{
+  await fixture(async(base,calls)=>{
+    const r=await fetch(base+'/attachments/'+id);
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get('content-type'),'application/pdf');
+    assert.equal(await r.text(),'original');
+    assert.equal(calls[0].url.endsWith('/attachments/'+id),true);
+    assert.equal(calls.length,1);
+  },{fetchImpl:async()=>Response.json({companyId:'DAVOFRIO',isTest:false,mimeType:'application/pdf',base64:Buffer.from('original').toString('base64')})});
 });
 test('explicit test view stays within the company and cannot approve',async()=>{
  await fixture(async(base,calls)=>{assert.equal((await fetch(base+'?isTest=true&companyId=OTHER')).status,200);assert.ok(calls.every(c=>new URL(c.url).searchParams.get('companyId')==='DAVOFRIO'&&new URL(c.url).searchParams.get('isTest')==='true'));const n=calls.length;const r=await fetch(base+'/'+id+'/approve?isTest=true',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedSignature:signature})});assert.equal(r.status,409);assert.equal(calls.length,n);});

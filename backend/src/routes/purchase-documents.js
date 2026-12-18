@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import { readFileSync } from 'node:fs';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -30,6 +30,13 @@ export function createPurchaseDocumentsRouter({ fetchImpl = fetch, company = () 
     if (result.data.document.companyId !== company().toUpperCase() || result.data.document.isTest !== isTest) throw error('Documento no encontrado.', 404);
     return result.data;
   }
+  router.post('/manual-upload', raw({type:['application/pdf','image/png','image/jpeg'],limit:'8mb'}), wrap(async(req,res)=>{
+    const isTest=testMode(req),mimeType=req.get('content-type')?.split(';')[0];
+    if(!Buffer.isBuffer(req.body)||!req.body.length||!['application/pdf','image/png','image/jpeg'].includes(mimeType))throw error('Selecciona un PDF, PNG o JPG de hasta 8 MB.',422);
+    let fileName;try{fileName=decodeURIComponent(req.get('x-file-name')||'documento');}catch{throw error('Nombre de archivo inválido.',422);}
+    const data=await upstream('/manual-uploads',{method:'POST',body:JSON.stringify({companyId:company(),isTest,actor:req.ticketsUser.email,source:'crm',fileName:fileName.slice(0,200),subject:'Carga manual desde CRM',mimeType,base64:req.body.toString('base64')})});
+    res.status(202).json(data);
+  }));
   router.get('/', wrap(async (req, res) => {
     const isTest=testMode(req),params = new URLSearchParams({ companyId: company(), isTest: String(isTest) });
     const [cases, inbox, excel] = await Promise.all([upstream('/cases?' + params), upstream('/inbox?' + params),upstream('/excel/status?'+params)]);
@@ -43,16 +50,16 @@ export function createPurchaseDocumentsRouter({ fetchImpl = fetch, company = () 
     if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)throw error('No se pudo generar el Excel de comprobación.',503);
     res.set('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.set('Content-Disposition','attachment; filename="Comprobacion_compras_'+(isTest?'PRUEBA':'REAL')+'.xlsx"');res.set('X-Content-Type-Options','nosniff');res.send(bytes);
   }));
-  router.get('/:id', wrap(async (req, res) => {
-    const isTest=testMode(req),data = await scopedDetail(req.params.id,isTest);
-    const linked = await Promise.all((data.details.deliveryIds || data.details.invoiceIds || []).map(id => scopedDetail(id,isTest)));
-    res.json({ data, linked });
-  }));
   router.get('/attachments/:id', wrap(async (req, res) => {
     if (!uuid.test(req.params.id)) throw error('Adjunto no encontrado.', 404);
     const a = await upstream('/attachments/' + req.params.id);
     if (a.companyId !== company().toUpperCase() || a.isTest !== testMode(req) || !['application/pdf', 'image/png', 'image/jpeg'].includes(a.mimeType)) throw error('Adjunto no encontrado.', 404);
     res.set('Content-Type', a.mimeType);res.set('Content-Disposition', 'inline');res.set('X-Content-Type-Options', 'nosniff');res.send(Buffer.from(a.base64, 'base64'));
+  }));
+  router.get('/:id', wrap(async (req, res) => {
+    const isTest=testMode(req),data = await scopedDetail(req.params.id,isTest);
+    const linked = await Promise.all((data.details.deliveryIds || data.details.invoiceIds || []).map(id => scopedDetail(id,isTest)));
+    res.json({ data, linked });
   }));
   router.post('/:id/approve', wrap(async (req, res) => {
     if(testMode(req))throw error('Los documentos de prueba no se aprueban ni contabilizan.',409);

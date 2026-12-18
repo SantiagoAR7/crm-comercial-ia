@@ -1,3 +1,4 @@
+import { ModuleAccess } from '@/components/module-menu';
 import { portalIdentity } from './portal/session';
 import type { Metadata } from 'next';
 import './globals.css';
@@ -17,7 +18,9 @@ export default async function RootLayout({
     <html lang="es">
       <body>
         {portal && <PortalControls canSwitch={portal.modules.length > 1} />}
-        <AppShell>{children}</AppShell>
+        <ModuleAccess canSwitch={Boolean(portal && portal.modules.length > 1)}>
+          <AppShell>{children}</AppShell>
+        </ModuleAccess>
       </body>
     </html>
   );

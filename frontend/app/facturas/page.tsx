@@ -1,11 +1,13 @@
 'use client';
+import {ModuleMenu} from '@/components/module-menu';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import DocumentSections, { type PurchaseView } from '../../components/document-sections';
 import PurchaseDocuments from '../../components/purchase-documents';
 import TicketImageViewer from '../../components/ticket-image-viewer';
-import { Check, X, RefreshCw, Receipt, Menu, LogOut } from 'lucide-react';
+import AccountingAccounts from '../../components/accounting-accounts';
+import { Check, X, RefreshCw, Receipt, Menu, LogOut, UploadCloud } from 'lucide-react';
 
 const technicians = Array.from({length:17},(_,i)=>`TECNICO ${String(i+1).padStart(2,'0')}`);
 const categories = ['Aparcamientos','Combustible','Revisión','Supermercados','Autopista','Comidas','Varios'];
@@ -25,19 +27,30 @@ const ticketStatus=(r:Ticket)=>r.liquidated_at?'Liquidado':r.paid_at?'Pagado':r.
 const date = (value:string) => new Intl.DateTimeFormat('es-ES',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
 const money = (value:number,currency='EUR') => new Intl.NumberFormat('es-ES',{style:'currency',currency:currency==='VARIAS'?'EUR':currency}).format(value);
 const control = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-50';
+const currentTicketsMonth = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit'}).format(new Date());
+const fileToBase64 = (file:File) => new Promise<string>((resolve,reject) => {
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+  reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+  reader.readAsDataURL(file);
+});
 
 export default function FacturasPage() {
   const [username,setUsername]=useState('');
-  const [section,setSection]=useState<'tickets'|'purchases'>('tickets');
+  const [section,setSection]=useState<'tickets'|'purchases'|'accounting'>('tickets');
   const [purchaseView,setPurchaseView]=useState<PurchaseView>('all');
   const [menuOpen,setMenuOpen]=useState(false);
   const [sort,setSort]=useState('received_desc');
   const [zoomOpen,setZoomOpen]=useState(false),[amountConfirmed,setAmountConfirmed]=useState(false);
+  const [uploadTech,setUploadTech]=useState(''),[uploadFile,setUploadFile]=useState<File|null>(null),[uploadError,setUploadError]=useState('');
   function selectTechnician(value:string){setSection('tickets');setTech(value);setPage(0);setMenuOpen(false);}
+  function openUpload(value:string){setSection('tickets');setTech(value);setPage(0);setMenuOpen(false);setUploadTech(value);setUploadFile(null);setUploadError('');}
+  function closeUpload(){if(!busy){setUploadTech('');setUploadFile(null);setUploadError('');}}
   function selectPurchaseView(value:PurchaseView){selection.current++;setBusy(false);setDetail(null);setZoomOpen(false);setSection('purchases');setPurchaseView(value);setMenuOpen(false);}
+  function selectAccounting(){selection.current++;setBusy(false);setDetail(null);setZoomOpen(false);setSection('accounting');setMenuOpen(false);}
   useEffect(()=>{fetch('/api/tickets/auth/session',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():null).then(b=>setUsername(b?.data?.username||''));},[]);
   async function logout(){await fetch('/api/tickets/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/facturas/login');}
-  const [month,setMonth]=useState(()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit'}).format(new Date()));
+  const [month,setMonth]=useState(currentTicketsMonth);
   const [tech,setTech]=useState(''),[status,setStatus]=useState('PENDIENTE');
   const [page,setPage]=useState(0),[total,setTotal]=useState(0),[rows,setRows]=useState<Ticket[]>([]);
   const [liquidated,setLiquidated]=useState<LiquidatedSummary>({total:0,count:0,currency:'EUR'});
@@ -76,21 +89,25 @@ export default function FacturasPage() {
     catch(e){setDetailError(e instanceof Error?e.message:'No se pudo registrar la liquidación.');}
     finally{setBusy(false);}
   }
+  async function uploadManualTicket(){
+    if(!uploadTech||!uploadFile)return;setBusy(true);setUploadError('');setNotice('');
+    try{
+      const image_base64=await fileToBase64(uploadFile);
+      const result=await request('/manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({technician:uploadTech,mime_type:uploadFile.type,image_base64})});
+      setNotice('Ticket subido para '+uploadTech+'. Quedó pendiente de revisión.');
+      setRows(prev=>[result.data,...prev.filter(row=>row.id!==result.data.id)]);
+      setTotal(prev=>prev+1);
+      setUploadTech('');setUploadFile(null);setSection('tickets');setTech(result.data.technician||uploadTech);setStatus('PENDIENTE');setMonth(currentTicketsMonth());setPage(0);
+    }catch(e){setUploadError(e instanceof Error?e.message:'No se pudo subir el ticket.');}
+    finally{setBusy(false);}
+  }
   const field=(key:keyof Fields,label:string,options?:string[]) => <label className="space-y-1 text-xs font-semibold text-slate-600">{label}{options?<select disabled={busy||detail?.data.status!=='PENDIENTE'} className={control} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Seleccionar…</option>{options.map(x=><option key={x}>{x}</option>)}</select>:<input disabled={busy||detail?.data.status!=='PENDIENTE'} className={control} type={key==='ticket_date'?'date':'text'} inputMode={key==='amount'?'decimal':undefined} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/>}</label>;
   return <main className="min-h-screen bg-slate-50 lg:pl-72">
-    {menuOpen&&<button aria-label="Cerrar menú" onClick={()=>setMenuOpen(false)} className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden"/>}
-    <aside aria-label="Menú de gestión documental" className={`${menuOpen?'flex':'hidden'} fixed inset-y-0 left-0 z-50 w-72 flex-col bg-[#0b2d5d] px-3.5 pb-4 pt-5 text-white lg:flex`}>
-      <div className="flex shrink-0 items-center gap-3 border-b border-white/15 px-1 pb-5">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5"><Image src="/icon.png" alt="Davofrío" width={42} height={42} priority /></div>
-        <div><p className="text-lg font-extrabold tracking-wide">DAVOFRÍO</p><p className="text-xs font-semibold text-blue-200">Gestión documental</p></div>
-        <button aria-label="Cerrar menú lateral" onClick={()=>setMenuOpen(false)} className="ml-auto rounded-lg p-1 lg:hidden"><X size={18}/></button>
-      </div>
-      <DocumentSections section={section} technician={tech} purchaseView={purchaseView} onTechnician={selectTechnician} onPurchaseView={selectPurchaseView} />
-      <div className="mt-3 shrink-0 border-t border-white/15 pt-3"><p className="truncate px-2 pb-2 text-xs text-blue-200">{username}</p><button onClick={logout} className="flex w-full items-center gap-3 rounded-xl border border-white/15 px-3 py-2.5 text-sm font-semibold hover:bg-white/10"><LogOut size={17}/>Salir</button></div>
-    </aside>
-    <div className="sticky top-0 z-30 flex items-center justify-between border-b bg-[#0b2d5d] px-5 py-3 text-white lg:hidden"><div className="flex items-center gap-2"><div className="rounded-lg bg-white p-1"><Image src="/icon.png" alt="Davofrío" width={30} height={30}/></div><span className="text-sm font-bold">Gestión documental</span></div><button aria-label="Abrir menú de gestión documental" onClick={()=>setMenuOpen(true)} className="rounded-lg border border-white/20 p-2"><Menu size={20}/></button></div>
-    {section==='purchases'?<div className="mx-auto max-w-[1600px] space-y-6 p-5 sm:p-8"><PurchaseDocuments view={purchaseView}/></div>:<div className="mx-auto max-w-[1600px] space-y-6 p-5 sm:p-8">
-    <header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm text-slate-500">Revisión de documentos de los técnicos</p><h1 className="text-3xl font-extrabold text-slate-950">{tech||'Tickets técnicos'}</h1><p className="mt-2 text-sm text-slate-500">Revisa la imagen y los datos antes de aprobar. Los documentos rechazados conservan su evidencia.</p></div><button onClick={load} disabled={loading} className="flex items-center gap-2 rounded-xl border bg-white px-4 py-2 text-sm font-semibold"><RefreshCw size={16}/>Actualizar</button></header>
+    <ModuleMenu title="Gestión documental" user={username}>
+      <DocumentSections section={section} technician={tech} purchaseView={purchaseView} onTechnician={selectTechnician} onUploadTicket={openUpload} onPurchaseView={selectPurchaseView} onAccounting={selectAccounting} />
+    </ModuleMenu>
+    {section==='accounting'?<div className="mx-auto max-w-[1600px] space-y-6 p-5 sm:p-8"><AccountingAccounts/></div>:section==='purchases'?<div className="mx-auto max-w-[1600px] space-y-6 p-5 sm:p-8"><PurchaseDocuments view={purchaseView}/></div>:<div className="mx-auto max-w-[1600px] space-y-6 p-5 sm:p-8">
+    <header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm text-slate-500">Revisión de documentos de los técnicos</p><h1 className="text-3xl font-extrabold text-slate-950">{tech||'Tickets técnicos'}</h1><p className="mt-2 text-sm text-slate-500">Revisa la imagen y los datos antes de aprobar. Los documentos rechazados conservan su evidencia.</p></div><div className="flex flex-wrap gap-3">{tech&&<button onClick={()=>openUpload(tech)} disabled={busy} className="flex items-center gap-2 rounded-xl bg-blue-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><UploadCloud size={16}/>Subir ticket</button>}<button onClick={load} disabled={loading} className="flex items-center gap-2 rounded-xl border bg-white px-4 py-2 text-sm font-semibold"><RefreshCw size={16}/>Actualizar</button></div></header>
     <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4"><label className="space-y-1 text-sm font-semibold text-slate-700"><span className="block">Historial mensual</span><input aria-label="Mes del historial" type="month" min="2020-01" max="2100-12" value={month==='TODOS'?'':month} onChange={e=>{if(e.target.value){setMonth(e.target.value);setPage(0);}}} className="rounded-lg border px-3 py-2"/></label><button onClick={()=>{setMonth('TODOS');setPage(0);}} aria-pressed={month==='TODOS'} className="rounded-lg border px-3 py-2 text-sm font-semibold">Todos los meses</button><label className="space-y-1 text-sm font-semibold text-slate-700"><span className="block">Ordenar</span><select aria-label="Ordenar tickets" value={sort} onChange={e=>{setSort(e.target.value);setPage(0);}} className="rounded-lg border px-3 py-2"><option value="received_desc">Más recientes</option><option value="technician_asc">Técnico: menor a mayor</option><option value="technician_desc">Técnico: mayor a menor</option></select></label><p className="text-xs text-slate-500">Fotos y decisiones conservadas por técnico. Se muestran 50 documentos por página.</p></div>
     <div className="flex flex-wrap gap-2" aria-label="Estado">{[['PENDIENTE','Pendientes'],['APROBADA','Aprobadas'],['RECHAZADA','Rechazadas'],['PAGADO','Pagados'],['LIQUIDADO','Liquidados'],['TODAS','Todas']].map(([value,label])=><button key={value} aria-pressed={status===value} onClick={()=>{setStatus(value);setPage(0);}} className={`rounded-full px-4 py-2 text-sm font-semibold ${status===value?'bg-blue-100 text-blue-900':'bg-white text-slate-600'}`}>{label}</button>)}</div>
     <div className="rounded-xl border bg-white p-4">
@@ -112,5 +129,23 @@ export default function FacturasPage() {
       <div className="border-t pt-4"><h3 className="font-bold">Historial</h3>{detail.history.length?detail.history.map(h=><p key={h.id} className="mt-2 text-xs text-slate-600">{date(h.created_at)} · {h.actor} · {h.new_status}{h.reason?` · ${h.reason}`:''}</p>):<p className="mt-2 text-xs text-slate-500">Pendiente de revisión.</p>}</div>
       <div><h3 className="font-bold">Notificación y archivo</h3>{detail.tasks.map(t=><p key={t.id} className="mt-2 text-xs text-slate-600">{t.label||(t.destination==='TELEGRAM'?'Respuesta al técnico':'OneDrive y Tickets Técnicos')} · {t.status}{t.last_error?` · ${t.last_error}`:''}</p>)}{!detail.tasks.length&&<p className="mt-2 text-xs text-slate-500">Se crearán las tareas al guardar la decisión.</p>}</div></div></div></section></div>}
     {zoomOpen&&detail&&<TicketImageViewer src={detail.imageUrl} onClose={()=>setZoomOpen(false)}/>}
+    {uploadTech&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4">
+      <section role="dialog" aria-modal="true" aria-labelledby="upload-ticket-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div><p className="text-xs font-bold uppercase text-slate-500">Carga manual</p><h2 id="upload-ticket-title" className="text-xl font-extrabold text-slate-950">Subir ticket · {uploadTech}</h2></div>
+          <button type="button" aria-label="Cerrar subida" disabled={busy} onClick={closeUpload} className="rounded-lg border p-2"><X size={18}/></button>
+        </div>
+        <label className="block space-y-2 text-sm font-semibold text-slate-700">
+          <span>Foto del ticket</span>
+          <input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>setUploadFile(e.target.files?.[0]||null)} className="block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-bold file:text-blue-900" />
+        </label>
+        <p className="mt-3 text-sm text-slate-500">Se guardará como pendiente para {uploadTech}; luego se revisa y se aprueba igual que los tickets recibidos por Telegram.</p>
+        {uploadError&&<p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{uploadError}</p>}
+        <div className="mt-5 flex justify-end gap-3">
+          <button type="button" disabled={busy} onClick={closeUpload} className="rounded-xl border px-4 py-2 text-sm font-bold text-slate-700">Cancelar</button>
+          <button type="button" disabled={busy||!uploadFile} onClick={uploadManualTicket} className="flex items-center gap-2 rounded-xl bg-blue-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><UploadCloud size={16}/>Subir ticket</button>
+        </div>
+      </section>
+    </div>}
   </div>}</main>;
 }

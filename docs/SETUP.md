@@ -97,3 +97,12 @@ Next.js y Express. El backend usa las variables de Microsoft Graph para enviar
 desde el buzón corporativo. El endpoint interno predeterminado es
 `http://crm-api:4000/api/service-delivery` y se puede configurar mediante
 `SERVICE_DELIVERY_ENDPOINT`.
+
+## Configuración privada del portal
+
+El repositorio público usa identificadores genéricos en los tableros de planificación. Antes de desplegar sobre una instalación existente hay que conservar la correspondencia con los identificadores locales.
+
+- En la API, configurar `PORTAL_GLOBAL_USERNAME` junto al hash existente, `HEIWA_CLIENT_ID` para limitar la consulta del ERP y, si se usan presupuestos, `QUOTE_EXCLUDED_CLIENT`, `QUOTE_LEGACY_IDS` (separados por comas) y `QUOTE_WORKFLOW_ID`.
+- En el servidor web, definir `HEIWA_USERNAME` y las excepciones históricas `HEIWA_LEGACY_PM_REFS` separadas por comas. Conservar en el volumen privado `HR_PRIVATE_DIR/heiwa` los archivos de acceso, la base local y `mail.key`. Esta última clave debe coincidir con la credencial de cabecera de n8n.
+- La variable de servidor `SERVICE_FIELD_ROSTER_JSON` contiene una lista de objetos con `id`, `name` y `shortName` para identificar técnicos. El nombre corto debe ser único. Ejemplo ficticio: `[{"id":"E:TEST","name":"Técnico Ejemplo","shortName":"Técnico Ejemplo"}]`.
+- Los secretos, los PDF y los flujos con credenciales se mantienen fuera de Git. El despliegue del código por sí solo no activa la recepción de correo.

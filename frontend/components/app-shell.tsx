@@ -12,13 +12,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState('');
   const isAutoOt = pathname === '/ot-auto' || pathname.startsWith('/ot-auto/');
 
-  const standalone = ['/gestion-estados', '/servicio-tecnico', '/confirmar-proyecto'].some(path =>
+  const standalone = ['/heiwa', '/gestion-estados', '/servicio-tecnico', '/confirmar-proyecto'].some(path =>
     pathname === path || pathname.startsWith(path + '/')
   );
 
   useEffect(() => {
     if (standalone) return;
-    if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) return;
+    if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion') || pathname.startsWith('/planificacion')) return;
     fetch('/api/auth/session', { credentials: 'same-origin' })
       .then((response) => response.ok ? response.json() : null)
       .then((body) => setEmail(body?.data?.email || ''))
@@ -27,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (standalone) return <>{children}</>;
 
-  if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/bi-login' || pathname.startsWith('/bi') || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion')) {
+  if (isAutoOt || pathname === '/' || pathname === '/redes' || pathname.startsWith('/redes/') || pathname === '/facturas' || pathname.startsWith('/facturas/') || pathname === '/login' || pathname === '/bi-login' || pathname.startsWith('/bi') || pathname === '/prospeccion-login' || pathname.startsWith('/prospeccion') || pathname.startsWith('/planificacion')) {
     return <main className="min-h-screen">{children}</main>;
   }
 

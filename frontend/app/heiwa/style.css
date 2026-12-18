@@ -1,0 +1,9 @@
+.hw{color:#112851;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.hw section{padding:clamp(14px,2vw,26px);background:white;border-radius:20px;box-shadow:0 5px 22px #10254a06}
+.hw h2{font-size:19px;font-weight:750}
+.hw label{display:block;font-size:14px;font-weight:600;min-width:0}
+.hw input:not([type=hidden],[type=checkbox]),.hw select,.hw textarea{display:block;max-width:100%;border:1px solid #dce5ef;background:#f7f9fc;border-radius:10px;padding:10px;font-size:14px;font-weight:400}
+.hw label input:not([type=checkbox]),.hw select,.hw textarea{width:100%;margin-top:5px}
+.hw button,.hw .hwbtn{display:inline-flex;align-items:center;gap:7px;color:white;background:#143878;font-size:14px;font-weight:650;padding:11px 16px;border-radius:10px;cursor:pointer}
+.hw a{text-decoration:none}.hw section a{color:#174da0;font-weight:650}.hw a:hover,.hw button:hover{filter:brightness(.9)}
+.hw table{width:100%;text-align:left;font-size:14px}.hw th,.hw td{padding:14px 10px}.hw th{background:#edf3fa}.hw tr:nth-child(even){background:#f9fbfe}.hw td{max-width:220px;overflow-wrap:anywhere}

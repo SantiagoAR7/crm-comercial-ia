@@ -1,4 +1,5 @@
 'use client';
+import {logoutPortal} from '@/app/portal/actions';
 
 import type { ReactNode } from 'react';
 import Image from 'next/image';
@@ -23,11 +24,11 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { AccountsActivitiesView, OpportunitiesView } from './commercial-view';
+import { AccountsActivitiesView, OpportunitiesView, VendorCalendarView } from './commercial-view';
 
 // Fail closed: la navegación se compila únicamente cuando el desarrollador la habilita.
 const commercialEnabled = process.env.NEXT_PUBLIC_BI_COMMERCIAL_ENABLED === 'true';
-type BiView = 'overview' | 'accounts' | 'opportunities' | 'accounting-600';
+type BiView = 'overview' | 'accounts' | 'opportunities' | 'vendor-calendar' | 'accounting-600';
 
 const accountingAccounts = [
   { code: '600.1', label: 'Correctivo Mango', use: 'Material y compras para trabajos correctivos de Mango.', example: '600.1 - [referencia correspondiente]' },
@@ -335,6 +336,7 @@ export default function BiPage() {
   const [month, setMonth] = useState('');
   const [view, setView] = useState<BiView>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [opportunityCompanyId, setOpportunityCompanyId] = useState('');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -387,8 +389,17 @@ export default function BiPage() {
     { label: 'Alertas stock', value: overview.cards.stockAlerts, detail: 'Sin stock o bajo mínimo', icon: <Activity size={18} />, tone: 'rose' as const },
   ], [overview]);
 
+  const displayUsername = username.toLowerCase() === 'adrianbi' ? 'Adrian' : username;
+
   function selectView(next: BiView) {
+    if (next !== 'opportunities') setOpportunityCompanyId('');
     setView(next);
+    setMenuOpen(false);
+  }
+
+  function openCompanyOpportunities(companyId: string) {
+    setOpportunityCompanyId(companyId);
+    setView('opportunities');
     setMenuOpen(false);
   }
 
@@ -396,7 +407,7 @@ export default function BiPage() {
     <main className="min-h-screen bg-slate-50 text-slate-950 lg:pl-72">
       {menuOpen && <button aria-label="Cerrar menú" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" />}
 
-      <aside aria-label="Secciones BI" className={`${menuOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 w-72 flex-col border-r border-blue-900/20 bg-[#082b5b] px-4 py-5 text-white shadow-xl lg:flex`}>
+      <aside aria-label="Secciones BI" className={`${menuOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 w-72 flex-col overflow-y-auto border-r border-blue-900/20 bg-[#082b5b] px-4 py-5 text-white shadow-xl lg:flex`}>
         <div className="flex items-center gap-3 px-2">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 shadow-sm">
             <Image src="/icon.png" alt="Davofrío" width={42} height={42} priority />
@@ -412,14 +423,14 @@ export default function BiPage() {
         <nav className="space-y-5">
           <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Información contable</p>
-            <button type="button" onClick={() => selectView('overview')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'overview' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+            <button type="button" onClick={() => selectView('overview')} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${view === 'overview' ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}>
               <BarChart3 size={18} /> Resumen ejecutivo
             </button>
           </section>
 
           <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Compras y cuentas</p>
-            <button type="button" onClick={() => selectView('accounting-600')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'accounting-600' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+            <button type="button" onClick={() => selectView('accounting-600')} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${view === 'accounting-600' ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}>
               <ReceiptText size={18} /> Cuentas contables 600
             </button>
           </section>
@@ -427,25 +438,28 @@ export default function BiPage() {
           <section>
             <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-blue-300">Comercial</p>
             <div className="space-y-1">
-              <button type="button" onClick={() => selectView('accounts')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'accounts' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+              <button type="button" onClick={() => selectView('accounts')} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${view === 'accounts' ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}>
                 <Users size={18} /> <span className="flex-1">Cuentas y actividades</span>{!commercialEnabled && <span className="rounded-full bg-amber-300/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">En desarrollo</span>}
               </button>
-              <button type="button" onClick={() => selectView('opportunities')} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${view === 'opportunities' ? 'bg-white text-[#082b5b] shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+              <button type="button" onClick={() => selectView('opportunities')} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${view === 'opportunities' ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}>
                 <TrendingUp size={18} /> <span className="flex-1">Oportunidades</span>{!commercialEnabled && <span className="rounded-full bg-amber-300/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">En desarrollo</span>}
+              </button>
+              <button type="button" onClick={() => selectView('vendor-calendar')} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${view === 'vendor-calendar' ? 'border-white bg-white text-[#082b5b] shadow-sm' : 'border-white/15 bg-white/5 text-blue-100 hover:bg-white/10 hover:text-white'}`}>
+                <CalendarDays size={18} /> <span className="flex-1">Calendario vendedores</span>{!commercialEnabled && <span className="rounded-full bg-amber-300/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">En desarrollo</span>}
               </button>
             </div>
           </section>
         </nav>
 
         <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">
-          <p className="truncate text-xs font-medium text-blue-200">{username || 'Sesión BI'}</p>
+          <p className="truncate text-xs font-medium text-blue-200">{displayUsername || 'Sesión BI'}</p>
           <Link href="/" className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
             <House size={17} /> Cambiar de módulo
           </Link>
           <button onClick={loadOverview} disabled={loading} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60">
             <RefreshCw size={17} className={loading ? 'animate-spin' : ''} /> Actualizar datos
           </button>
-          <button onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
+          <button onClick={()=>void logoutPortal()} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10">
             <LogOut size={17} /> Cerrar sesión
           </button>
         </div>
@@ -459,7 +473,7 @@ export default function BiPage() {
         <button onClick={() => setMenuOpen(true)} aria-label="Abrir menú BI" className="rounded-lg border border-slate-200 p-2 text-slate-700"><Menu size={21} /></button>
       </header>
 
-      <div className="mx-auto max-w-[1600px] min-w-0 p-5 sm:p-8">
+      <div className="w-full min-w-0 p-5 sm:p-8">
 
         {view === 'overview' && <>
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -600,7 +614,7 @@ export default function BiPage() {
               <h1 className="mt-1 text-3xl font-bold">Cuentas y actividades</h1>
               <p className="mt-2 text-sm text-slate-600">Consulta cada cuenta de Expertis y abre su expediente para ver todas sus actividades, tenga o no oportunidad u oferta.</p>
             </div>
-            <AccountsActivitiesView />
+            <AccountsActivitiesView onOpenOpportunities={openCompanyOpportunities} />
           </>
         )}
 
@@ -611,7 +625,18 @@ export default function BiPage() {
               <h1 className="mt-1 text-3xl font-bold">Oportunidades</h1>
               <p className="mt-2 text-sm text-slate-600">Abre el expediente para consultar la oferta vinculada, sus observaciones y las actividades de la cuenta CRM.</p>
             </div>
-            <OpportunitiesView />
+            <OpportunitiesView initialCompanyId={opportunityCompanyId} onBackToAccounts={() => selectView('accounts')} />
+          </>
+        )}
+
+        {commercialEnabled && view === 'vendor-calendar' && (
+          <>
+            <div className="mb-6">
+              <p className="text-sm font-semibold text-slate-500">Consulta comercial</p>
+              <h1 className="mt-1 text-3xl font-bold">Calendario vendedores</h1>
+              <p className="mt-2 text-sm text-slate-600">Agenda por día, semana laboral o mes. Al hacer clic en una actividad se abren las oportunidades de esa cuenta.</p>
+            </div>
+            <VendorCalendarView onOpenOpportunities={openCompanyOpportunities} />
           </>
         )}
 
@@ -626,7 +651,7 @@ export default function BiPage() {
           </>
         )}
 
-        {!commercialEnabled && (view === 'accounts' || view === 'opportunities') && (
+        {!commercialEnabled && (view === 'accounts' || view === 'opportunities' || view === 'vendor-calendar') && (
           <section className="grid min-h-[65vh] place-items-center">
             <div className="max-w-xl rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
               <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-amber-50 text-amber-700"><Construction size={30} /></div>

@@ -45,3 +45,21 @@ serviceExpertisRouter.get('/parte', async (req, res) => {
     return res.status(503).json({ error: 'Expertis no disponible.' });
   }
 });
+
+import { billing } from './service-billing.js';
+serviceExpertisRouter.get('/facturacion', billing);
+
+import { quotes } from './service-quotes.js';
+serviceExpertisRouter.get('/presupuestos', quotes);
+
+import { maintenance } from './service-maintenance.js';
+serviceExpertisRouter.get('/mantenimiento', maintenance);
+
+import { daily } from './service-daily.js';
+serviceExpertisRouter.get('/diaria', daily);
+
+import { executive } from './service-executive.js';
+serviceExpertisRouter.get('/direccion', executive);
+
+import {heiwa} from './heiwa.js';
+serviceExpertisRouter.get('/heiwa',heiwa);

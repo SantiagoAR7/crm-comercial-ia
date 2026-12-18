@@ -1,83 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { legacyLogins, moduleCookies, modulePaths, pathScope, verifyPortal } from './lib/portal-policy';
+const portalCookie='davofrio_portal_session';
 
-const cookieName = 'crm_session';
-const biCookieName = 'bi_session';
-const prospectingCookieName = 'prospecting_session';
-
-export function middleware(request: NextRequest) {
-  if (['/gestion-estados', '/recuperar-acceso', '/email-plantillas', '/servicio-tecnico'].some(path =>
-    request.nextUrl.pathname === path || request.nextUrl.pathname.startsWith(path + '/')
-  )) return NextResponse.next();
-
-  const hasSession = Boolean(request.cookies.get(cookieName)?.value);
-  const hasBiSession = Boolean(request.cookies.get(biCookieName)?.value);
-  const hasProspectingSession = Boolean(request.cookies.get(prospectingCookieName)?.value);
-  const isLogin = request.nextUrl.pathname === '/login';
-  const isPortal = request.nextUrl.pathname === '/';
-  const isBiLogin = request.nextUrl.pathname === '/bi-login';
-  const isBi = request.nextUrl.pathname === '/bi' || request.nextUrl.pathname.startsWith('/bi/');
-  const isProspectingLogin = request.nextUrl.pathname === '/prospeccion-login';
-  const isProspecting = request.nextUrl.pathname === '/prospeccion' || request.nextUrl.pathname.startsWith('/prospeccion/');
-
-  const isSocial = request.nextUrl.pathname === '/redes' || request.nextUrl.pathname.startsWith('/redes/');
-  if (isSocial) {
-    if (request.nextUrl.pathname !== '/redes/login' && !request.cookies.get('social_session')?.value) {
-      return NextResponse.redirect(new URL('/redes/login', request.url));
-    }
-    return NextResponse.next();
+function clearCookie(response: NextResponse, name: string, path = '/', hostname?: string) {
+  const base = `${name}=; Path=${path}; Max-Age=0`;
+  response.headers.append('Set-Cookie', base);
+  for (const domain of [hostname, '.iadavofrio.com']) {
+    if (domain && domain.includes('.')) response.headers.append('Set-Cookie', `${base}; Domain=${domain}`);
   }
-
-  const isTickets = request.nextUrl.pathname === '/facturas' || request.nextUrl.pathname.startsWith('/facturas/');
-  if (isTickets) {
-    if (request.nextUrl.pathname !== '/facturas/login' && !request.cookies.get('tickets_session')?.value) {
-      return NextResponse.redirect(new URL('/facturas/login', request.url));
-    }
-    return NextResponse.next();
-  }
-
-  if (request.nextUrl.pathname === '/prospeccion-ia') {
-    return NextResponse.redirect(new URL('/prospeccion', request.url));
-  }
-
-  if (isPortal) {
-    return NextResponse.next();
-  }
-
-  if (isBi || isBiLogin) {
-    if (!hasBiSession && !isBiLogin) {
-      return NextResponse.redirect(new URL('/bi-login', request.url));
-    }
-
-    if (hasBiSession && isBiLogin) {
-      return NextResponse.redirect(new URL('/bi', request.url));
-    }
-
-    return NextResponse.next();
-  }
-
-  if (isProspecting || isProspectingLogin) {
-    if (!hasProspectingSession && !isProspectingLogin) {
-      return NextResponse.redirect(new URL('/prospeccion-login', request.url));
-    }
-
-    if (hasProspectingSession && isProspectingLogin) {
-      return NextResponse.redirect(new URL('/prospeccion', request.url));
-    }
-
-    return NextResponse.next();
-  }
-
-  if (!hasSession && !isLogin) {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  if (hasSession && isLogin) {
-    return NextResponse.redirect(new URL('/crm', request.url));
-  }
-
-  return NextResponse.next();
 }
 
-export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|icon.png|favicon.ico).*)'],
-};
+export async function middleware(request:NextRequest){
+  const path=request.nextUrl.pathname.replace(/\/$/,'')||'/';
+  if(['/','/recuperar-acceso','/proximos-pasos.html','/confirmar-proyecto','/confirmar-proyecto/correo','/servicio-tecnico/responder-presupuesto','/servicio-tecnico/responder-extra'].includes(path))return NextResponse.next();
+  const scope=pathScope(path);
+  if(Object.hasOwn(legacyLogins,path)){
+    const response=NextResponse.redirect(new URL('/',request.url));
+    clearCookie(response, moduleCookies[legacyLogins[path]], '/', request.nextUrl.hostname);
+    return response;
+  }
+  const identity=await verifyPortal(request.cookies.get(portalCookie)?.value,process.env.WORKFLOW_SESSION_SECRET);
+  const reset=()=>{
+    const response=NextResponse.redirect(new URL('/',request.url));
+    for(const name of [portalCookie,moduleCookies[scope]])clearCookie(response,name,'/',request.nextUrl.hostname);
+    if(scope==='service')clearCookie(response,moduleCookies.service,'/servicio-tecnico',request.nextUrl.hostname);
+    if(scope==='workflow')clearCookie(response,moduleCookies.workflow,'/gestion-estados',request.nextUrl.hostname);
+    return response;
+  };
+  if(!identity)return reset();
+  const adrianPlanningAccess=scope==='planning'&&identity.username.toLowerCase()==='adrian'&&identity.modules.includes('prospecting');
+  if(!identity.modules.includes(scope)&&!adrianPlanningAccess)return NextResponse.redirect(new URL('/',request.url));
+  if(!(scope==='service'&&identity.global)&&!request.cookies.get(moduleCookies[scope])?.value)return reset();
+  if(path==='/prospeccion-ia')return NextResponse.redirect(new URL('/prospeccion',request.url));
+  return NextResponse.next();
+}
+export const config={matcher:['/((?!api|email-propuesta/|email-plantillas/|_next/static|_next/image|icon.png|favicon.ico).*)']};

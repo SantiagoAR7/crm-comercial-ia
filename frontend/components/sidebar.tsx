@@ -1,4 +1,5 @@
 'use client';
+import {MenuFooter} from './module-menu';
 
 import Link from 'next/link';
 import Image from 'next/image';
@@ -33,7 +34,7 @@ export function Sidebar({ mobile = false, email = '', onClose }: SidebarProps) {
   }
 
   return (
-    <aside className={`${mobile ? 'fixed inset-y-0 left-0 z-50 flex' : 'fixed inset-y-0 left-0 hidden lg:flex'} w-72 flex-col border-r border-blue-900/20 bg-[#082b5b] px-4 py-5 text-white shadow-xl`}>
+    <aside className={`${mobile ? 'fixed inset-y-0 left-0 z-50 flex' : 'fixed inset-y-0 left-0 hidden lg:flex'} w-72 overflow-y-auto flex-col border-r border-blue-900/20 bg-[#082b5b] px-4 py-5 text-white shadow-xl`}>
       <div className="flex items-center gap-3 px-2">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 shadow-sm">
           <Image src="/icon.png" alt="Davofrío" width={42} height={42} priority />
@@ -58,12 +59,7 @@ export function Sidebar({ mobile = false, email = '', onClose }: SidebarProps) {
         })}
       </nav>
 
-      <div className="mt-auto rounded-2xl border border-white/10 bg-white/5 p-3">
-        <p className="truncate text-xs font-medium text-blue-200">{email || 'Sesión segura'}</p>
-        <button onClick={logout} disabled={closing} className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60">
-          <LogOut size={17} /> {closing ? 'Cerrando…' : 'Cerrar sesión'}
-        </button>
-      </div>
+      <MenuFooter user={email||'Sesión segura'}/>
     </aside>
   );
 }

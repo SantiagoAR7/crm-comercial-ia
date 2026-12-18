@@ -3,8 +3,8 @@ import { cookies } from 'next/headers';
 
 export const portalCookie = 'davofrio_portal_session';
 export const destinations = {
-  crm: '/crm', social: '/redes', prospecting: '/prospeccion', bi: '/bi', tickets: '/facturas',
-  'auto-ot': '/ot-auto', service: '/servicio-tecnico', workflow: '/gestion-estados',
+  heiwa: '/heiwa', crm: '/crm', social: '/redes', prospecting: '/prospeccion', bi: '/bi', tickets: '/facturas',
+  planning: '/planificacion', 'auto-ot': '/ot-auto', service: '/servicio-tecnico', workflow: '/gestion-estados',
 } as const;
 
 export type PortalModule = keyof typeof destinations;

@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { supabase } from '../services/supabase.js';
 import { cleanReplyBody, emailStatus, pollProspectingInbox, sendProspectingEmail } from '../services/prospecting-email.js';
+import { assignPlannerTask, getPlannerTask, listPlannerTasks, movePlannerTask, notifyPlannerTask, unassignPlannerTask } from '../services/graph-planner.js';
 import {
   linkedinIdeasContext,
   listLinkedinIdeas,
@@ -26,6 +28,10 @@ const prospectingDailyEmailLimit = Math.max(0, Number(process.env.PROSPECTING_EM
 const prospectingFollowupDelayDays = Math.max(1, Number(process.env.PROSPECTING_FOLLOWUP_DELAY_DAYS || 3));
 const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
 const prospeoUsagePath = path.join(dataDir, 'prospeo-usage.json');
+const servicePartsPath = path.join(dataDir, 'planning-service-parts.json');
+const allowedServicePartTypes = new Set(['repair', 'installation']);
+const allowedServicePartPriorities = new Set(['Normal', 'Alta', 'Urgente']);
+const allowedServicePartStatuses = new Set(['pendiente', 'programado', 'en_ruta', 'cerrado']);
 const plasticProspectingIndustries = ['Plastics Manufacturing', 'Plastics and Rubber Product Manufacturing'];
 const plasticProspectingLocations = [
   'Ibi, Spain',
@@ -72,6 +78,38 @@ function splitTerms(value, limit = 20) {
     .map((item) => item.trim())
     .filter(Boolean)
     .slice(0, limit);
+}
+
+async function readServiceParts() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(servicePartsPath, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function writeServiceParts(parts) {
+  await fs.mkdir(dataDir, { recursive: true });
+  const tmp = `${servicePartsPath}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(parts, null, 2));
+  await fs.rename(tmp, servicePartsPath);
+}
+
+function normalizeServicePart(input = {}, fallback = {}) {
+  const type = allowedServicePartTypes.has(input.type) ? input.type : fallback.type;
+  const title = normalizeText(input.title || fallback.title).slice(0, 160);
+  const client = normalizeText(input.client || fallback.client).slice(0, 160);
+  const address = normalizeText(input.address || fallback.address).slice(0, 220);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || fallback.date || '')) ? String(input.date || fallback.date) : todayKey();
+  const start = /^\d{2}:\d{2}$/.test(String(input.start || fallback.start || '')) ? String(input.start || fallback.start) : '08:00';
+  const durationHours = Math.min(12, Math.max(1, Number(input.durationHours || fallback.durationHours || 1)));
+  const technicianId = normalizeText(input.technicianId || fallback.technicianId || (type === 'installation' ? 'pending-installations' : 'pending-repairs')).slice(0, 80);
+  const priority = allowedServicePartPriorities.has(input.priority) ? input.priority : (fallback.priority || 'Normal');
+  const status = allowedServicePartStatuses.has(input.status) ? input.status : (technicianId.startsWith('pending-') ? 'pendiente' : 'programado');
+  const observations = normalizeText(input.observations || fallback.observations).slice(0, 4000);
+  return { type, title, client, address, date, start, durationHours, technicianId, priority, status, observations };
 }
 
 function normalizeWebsite(value) {
@@ -979,6 +1017,140 @@ prospectingRouter.get('/email/status', async (_req, res) => {
   } catch (error) {
     return res.status(500).json({
       error: 'No se pudo obtener el estado de email.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.get('/planner/tasks', async (_req, res) => {
+  try {
+    const data = await listPlannerTasks();
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudieron cargar las tareas de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.get('/planner/tasks/:id', async (req, res) => {
+  try {
+    const data = await getPlannerTask(req.params.id);
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo cargar el detalle de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.post('/planner/tasks/:id/notify', async (req, res) => {
+  try {
+    const kind = String(req.body?.kind || 'reminder') === 'assignment' ? 'assignment' : 'reminder';
+    const data = await notifyPlannerTask(req.params.id, kind);
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo enviar la notificación de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.patch('/planner/tasks/:id', async (req, res) => {
+  try {
+    const bucketId = String(req.body?.bucketId || '').trim();
+    const data = await movePlannerTask(req.params.id, bucketId);
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo mover la tarea de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.patch('/planner/tasks/:id/assign', async (req, res) => {
+  try {
+    const userId = String(req.body?.userId || '').trim();
+    const data = await assignPlannerTask(req.params.id, userId);
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo asignar la tarea de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.patch('/planner/tasks/:id/unassign', async (req, res) => {
+  try {
+    const userId = String(req.body?.userId || '').trim();
+    const data = await unassignPlannerTask(req.params.id, userId);
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo quitar el responsable de Planner.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.get('/service-parts', async (_req, res) => {
+  try {
+    const data = await readServiceParts();
+    return res.json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudieron cargar los partes.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.post('/service-parts', async (req, res) => {
+  try {
+    const part = normalizeServicePart(req.body);
+    if (!part.type || !part.title || !part.client) {
+      return res.status(400).json({ error: 'Indica tipo, título y cliente del parte.' });
+    }
+    const now = new Date().toISOString();
+    const data = {
+      id: randomUUID(),
+      ...part,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const parts = await readServiceParts();
+    parts.unshift(data);
+    await writeServiceParts(parts);
+    return res.status(201).json({ data });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo crear el parte.',
+      detail: error instanceof Error ? error.message : 'Error desconocido.',
+    });
+  }
+});
+
+prospectingRouter.patch('/service-parts/:id', async (req, res) => {
+  try {
+    const parts = await readServiceParts();
+    const index = parts.findIndex((part) => part.id === req.params.id);
+    if (index < 0) return res.status(404).json({ error: 'Parte no encontrado.' });
+    const updated = {
+      ...parts[index],
+      ...normalizeServicePart(req.body, parts[index]),
+      updatedAt: new Date().toISOString(),
+    };
+    parts[index] = updated;
+    await writeServiceParts(parts);
+    return res.json({ data: updated });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'No se pudo actualizar el parte.',
       detail: error instanceof Error ? error.message : 'Error desconocido.',
     });
   }

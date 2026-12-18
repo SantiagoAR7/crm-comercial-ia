@@ -1,3 +1,4 @@
+import {socialMediaRouter} from "./routes/social-media.js";
 import { serviceIntakeRouter } from './routes/service-intake.js';
 import { portalLoginRouter } from './routes/portal-login.js';
 import { serviceExpertisRouter } from './routes/service-expertis.js';
@@ -51,6 +52,8 @@ app.use('/api/ticket-integration', express.json({ limit: '12mb' }), ticketIntegr
 app.use('/api/service-delivery', serviceDeliveryRouter);
 app.use('/api/service-expertis', serviceExpertisRouter);
 app.use('/api/portal-login', portalLoginRouter);
+app.use('/api/tickets/auth', express.json(), ticketsAuthRouter);
+app.use('/api/tickets', express.json({ limit: '12mb' }), requireTicketsAuth, ticketsRouter);
 app.use(express.json());
 app.use('/api/service-intake', serviceIntakeRouter);
 app.use('/api/account-recovery', makeRecoveryRouter());
@@ -61,11 +64,10 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'cliente-crm-backend' });
 });
 
-app.use('/api/tickets/auth', ticketsAuthRouter);
 app.use('/api/auto-ot/auth', autoOtAuthRouter);
 app.use('/api/auto-ot', autoOtRouter);
-app.use('/api/tickets', requireTicketsAuth, ticketsRouter);
 app.use('/api/purchase-documents', requireTicketsAuth, purchaseDocumentsRouter);
+app.use("/api/social-media", socialMediaRouter);
 app.use('/api/social/auth', socialAuthRouter);
 app.use('/api/social-publications', (req, res, next) => req.path === '/webhook/n8n' ? next() : requireSocialAuth(req, res, next), socialPublicationsRouter);
 app.use('/api/auth', authRouter);

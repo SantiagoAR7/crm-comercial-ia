@@ -6,13 +6,29 @@ import { recoveryStore } from '../services/account-store.js';
 export const portalLoginRouter = Router();
 const profiles = {
   juan: { primary: 'social', modules: ['crm', 'social', 'workflow'] },
-  adrian: { primary: 'prospecting', modules: ['bi', 'prospecting'] },
+  adrian: { primary: 'prospecting', modules: ['bi', 'prospecting', 'planning'] },
   inma: { primary: 'tickets', modules: ['tickets'] },
   info: { primary: 'auto-ot', modules: ['auto-ot'] },
 };
-const globalModules = ['crm','social','prospecting','bi','tickets','auto-ot','service','workflow'];
+const globalModules = ['crm','social','prospecting','planning','bi','tickets','auto-ot','service','workflow'];
 const attempts = new Map();
 const backendScopes = new Set(['crm','social','prospecting','bi','tickets','auto-ot']);
+const portalCookies = [
+  'davofrio_portal_session',
+  'crm_session',
+  'social_session',
+  'prospecting_session',
+  'bi_session',
+  'tickets_session',
+  'auto_ot_session',
+  'technical_service_session',
+  'workflow_demo_session',
+];
+
+function expiredCookieHeaders() {
+  const domains = ['', 'Domain=crm.iadavofrio.com; ', 'Domain=.iadavofrio.com; '];
+  return portalCookies.flatMap((name) => domains.map((domain) => `${name}=; ${domain}Path=/; Max-Age=0; SameSite=Lax`));
+}
 
 function globalPassword(password) {
   const [salt, hash] = (process.env.PORTAL_GLOBAL_PASSWORD_HASH || '').split(':');
@@ -35,7 +51,7 @@ portalLoginRouter.post('/', raw({ type: 'application/json', limit: '4kb' }), (re
   const { username, password } = credentials || {};
   if (typeof username !== 'string' || username.length > 80 || typeof password !== 'string' || password.length > 256) return res.sendStatus(400);
   const key = username.trim().toLowerCase();
-  const global = key === 'transformacion digital';
+  const global = !!process.env.PORTAL_GLOBAL_USERNAME && key === process.env.PORTAL_GLOBAL_USERNAME.toLowerCase();
   const profile = Object.hasOwn(profiles, key) ? profiles[key] : null;
   if (!global && !profile) return res.sendStatus(401);
   const now = Date.now();
@@ -61,5 +77,11 @@ portalLoginRouter.post('/', raw({ type: 'application/json', limit: '4kb' }), (re
   }));
   const workflowVersion = modules.includes('workflow') ? store.get('workflow')?.version : undefined;
   if (modules.includes('workflow') && !workflowVersion) return res.sendStatus(503);
-  return res.json({ username: key, modules, tokens, workflowVersion, global });
+  return res.json({ username: global ? process.env.PORTAL_GLOBAL_USERNAME : key, modules, tokens, workflowVersion, global });
+});
+
+portalLoginRouter.get('/clear-sessions', (_req, res) => {
+  res.setHeader('Set-Cookie', expiredCookieHeaders());
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('html').send('<!doctype html><meta charset="utf-8"><title>Sesión limpiada</title><p>Sesión del CRM limpiada. Ya puedes volver al portal.</p><script>location.replace("/")</script>');
 });
